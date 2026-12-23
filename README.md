@@ -43,3 +43,7 @@ For a manual [`$integration`](.agents/skills/integration/SKILL.md) install, copy
 Use the same destination for [game development](libraries/game-development/skills/) and [Unity](libraries/unity/skills/) skills. Keep `bootstrap-project` at user scope.
 
 Projects keep local copies. Rerun the preview to compare updates before applying them.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
