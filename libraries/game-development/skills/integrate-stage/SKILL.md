@@ -1,0 +1,15 @@
+---
+name: integrate-stage
+description: Integrate a playable stage into campaign progression, checkpoints, saves, replays, rewards, and results.
+---
+
+# Integrate a stage into progression
+
+Use this workflow when campaign or persistence changes are in scope. Map the intended route before promoting an isolated prototype.
+
+- Record stable stage identity, entry conditions, live state, completion event, next checkpoint, and replay destination. Include interrupted travel, restart, and the final results flow.
+- Preserve existing identifiers, serialized values, and earned progress. Append or migrate entries according to the project’s compatibility rules. Keep development-only entries separate from durable campaign ordering.
+- Trace completion through the authoritative simulation, presentation, save service, and next destination. Handle failed writes before treating progress as durable. Preserve the distinction between shared session progress and each participant’s personal rewards.
+- Check arrival, travel, interface restoration, and control ownership across solo and supported multiplayer paths. Validate network state and protocol compatibility where relevant. Confirm that replay and rehearsal cannot overwrite ordinary progress.
+- Exercise a new save, an older compatible save, interrupted resume, restart, replay, completed history, and participant departure or return where supported. Verify normal player access separately from development selection.
+- Update the relevant walkthroughs and progression documentation. Report schema or protocol changes, required content rebuilds, verification evidence, and remaining compatibility or multiplayer gaps.

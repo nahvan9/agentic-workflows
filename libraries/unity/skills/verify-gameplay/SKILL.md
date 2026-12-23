@@ -1,0 +1,25 @@
+---
+name: verify-gameplay
+description: Plan and diagnose Unity gameplay verification across C# logic, Edit Mode, Play Mode, standalone players, rendering, audio and multiplayer.
+---
+
+# Choose the smallest sufficient Unity coverage
+
+Inspect the changed paths and behavior, comparison base, target and project test instructions. Include staged, local and newly added files and both sides of renames. Use the supported launchers and actual pinned versions. Check standalone tooling directly. Keep documentation-only reviews proportionate to local rules.
+
+| Question | Coverage |
+| --- | --- |
+| Does a rule or migration work? | Pure C# regression, boundary inputs and old data fixtures |
+| Is the asset or registration valid? | Edit Mode, imports, serialization and reference discovery |
+| Do timing, lifecycle, input and UI agree? | Play Mode with scripted devices and the real action path, including denial, release, restart and re-entry |
+| Do peers agree? | Isolated loopback players, correct authority, handoff, rejection and reconnect. Record remote and platform checks separately. |
+| Does the target render, load and operate correctly? | Standalone target player, supported quality tiers, resolutions, device input and rendered evidence |
+| Can a person discover and enjoy the feature? | Human evaluation of the exact candidate, with assistance recorded |
+
+A focused filter establishes only that selection. Check each intended case was discovered, eligible and executed. Validate test discovery independently for Editor and player, including parameterized cases. Use broader coverage for uncertain scope, shared systems and behavior inside presentation files. Verify the clean combined candidate through the project's distribution checks. Keep only matching artifacts and checksums in delivery.
+
+## Protect desktop and evidence
+
+Prefer headless tests. During uninterrupted use run one light headless operation across worktrees and defer heavy or rendered work. Hidden graphics windows can still consume GPU and affect focus. Keep real input, display, system volume and saved preferences untouched. Test cursor intent and focus transitions with virtual input. Reserve actual pointer and display behavior for human checks. Keep all test output inaudible from startup to exit. Capture privately or stay muted and report the gap.
+
+Use isolated test saves and worker directories. Retain the first failure, raw reports, discovery inventory and run IDs. Diagnose the first divergence before retrying. Preserve logs before releasing only your own managed resources. Report reused evidence with its original identity, missing coverage and human checks separately. A headless run cannot establish GPU speed or displayed behavior.

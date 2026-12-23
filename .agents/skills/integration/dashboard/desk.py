@@ -1,0 +1,503 @@
+"""Integration Desk. One coordinator writes a private board, browsers read a projection."""
+
+import argparse
+from contextlib import ExitStack
+from datetime import datetime, timezone
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from functools import lru_cache
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile
+from threading import Lock, Thread
+import time
+from uuid import UUID
+
+
+ASSETS = Path(__file__).resolve().parent
+FILES = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
+         "/app.js": ("app.js", "text/javascript"), "/brand.svg": ("brand.svg", "image/svg+xml")}
+STAGES = {
+    "feature": ["Implementation", "Review", "Verification", "Handoff"],
+    "plan": ["Scope", "Shared decisions", "Handoff"],
+    "integration": ["Collect revisions", "Merge", "Review", "Final verification", "Ready for handoff"],
+}
+STATES = ("pending", "running", "passed", "failed", "blocked", "reused", "stale")
+MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp",
+         ".mp4": "video/mp4", ".webm": "video/webm"}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def project(key, title, kind):
+    steps = [{"title": name, "status": "pending", "note": ""} for name in STAGES[kind]]
+    return dict(id=key, title=title, branch="", revision="", thread="", current="Queued",
+                next="", blocker="", updated=now(), events=[], runs=[],
+                objectives=[dict(id=kind, title="Milestones", steps=steps)])
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def agent_snapshot(parser):
+    try:
+        agents = json.load(sys.stdin.buffer)
+    except (ValueError, UnicodeError):
+        parser.error("Pipe a JSON array of subagents to --agents")
+    if not isinstance(agents, list):
+        parser.error("Expected a subagent array")
+    seen = set()
+    fields = {"id", "name", "role", "task", "status", "model", "effort", "assignment", "result"}
+    for agent in agents:
+        if (not isinstance(agent, dict) or set(agent) - fields
+                or not all(isinstance(v, str) for v in agent.values())
+                or not all(agent.get(k, "").strip() for k in ("id", "name", "task"))
+                or agent["id"] in seen):
+            parser.error("Use unique subagent IDs, names, tasks and supported text fields")
+        seen.add(agent["id"])
+        if agent.setdefault("status", "unknown") not in (
+                "running", "pending", "blocked", "failed", "completed", "cancelled", "unknown"):
+            parser.error("Unsupported subagent status")
+    return agents
+
+
+def verification(entry, revision):
+    """Only expose step names and states. Logs alone never establish a pass."""
+    folder = Path(entry["folder"])
+    run = dict(id=folder.name, task="Verification", status="stale", steps=[])
+    if entry["revision"] != revision or not revision:
+        return run
+    result = folder / "results.json"
+    try:
+        if not result.exists():
+            logs = sorted(folder.glob("*.txt"), key=lambda p: p.stat().st_mtime)
+            if logs and time.time() - logs[-1].stat().st_mtime < 900:
+                run["status"] = "running"
+            run["steps"] = [dict(name=p.stem, status="observed") for p in logs
+                            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,60}", p.stem)]
+            return run
+        data = read(result)
+        if data["id"] != folder.name or data["commit"] != revision:
+            return run
+        raw_steps = data["steps"]
+        if not isinstance(raw_steps, list):
+            return run
+        steps = []
+        for step in raw_steps:
+            if not isinstance(step, dict):
+                continue
+            name, state = step.get("step"), step.get("status")
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,60}", name):
+                continue
+            state = state.lower() if isinstance(state, str) else "stale"
+            steps.append(dict(name=name, status=state if state in STATES else "stale"))
+        state = data["status"].lower()
+        if state == "passed" and (not steps or len(steps) != len(raw_steps)
+                                  or any(s["status"] not in ("passed", "reused") for s in steps)):
+            state = "stale"
+        if re.fullmatch(r"[A-Za-z0-9_-]+", data["task"]):
+            run.update(task=data["task"], steps=steps,
+                       status=state if state in ("passed", "failed", "stale") else "stale")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # File unavailable or still being written. Retry on the next refresh.
+    return run
+
+
+def media_folder(board):
+    return board.with_name(board.name + ".media")
+
+
+def attach(board, item, args, parser):
+    """Snapshot explicit captures before their worktrees or logs disappear."""
+    source = args.file
+    suffix = source.suffix.lower()
+    if suffix == ".jpeg":
+        suffix = ".jpg"
+    if suffix not in MEDIA or not source.is_file() or not args.caption.strip():
+        parser.error("Choose a PNG, JPEG, WebP, MP4 or WebM file and a caption")
+    folder = media_folder(board)
+    folder.mkdir(exist_ok=True)
+    if folder.resolve() != folder:
+        parser.error("Media directory must be local to this board")
+    digest = sha256()
+    with source.open("rb") as stream:
+        header = stream.read(12)
+        valid = {".png": header.startswith(b"\x89PNG\r\n\x1a\n"),
+                 ".jpg": header.startswith(b"\xff\xd8\xff"),
+                 ".webp": header.startswith(b"RIFF") and header[8:] == b"WEBP",
+                 ".mp4": header[4:8] == b"ftyp", ".webm": header.startswith(b"\x1aE\xdf\xa3")}
+        if not valid[suffix]:
+            parser.error("Capture format does not match the file extension")
+        stream.seek(0)
+        with NamedTemporaryFile(dir=folder, delete_on_close=False) as temp:
+            pending = Path(temp.name)
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+                temp.write(chunk)
+            temp.close()
+            name = digest.hexdigest() + suffix
+            target = folder / name
+            if not target.exists():
+                pending.replace(target)
+    capture = dict(id=name, url="/media/" + name, kind=MEDIA[suffix].split("/")[0],
+                   caption=args.caption.strip(), revision=args.revision or "", at=now())
+    item["media"] = [capture] + [m for m in item.get("media", []) if m["id"] != name]
+    item["updated"] = capture["at"]
+
+
+SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+_session_paths = {}
+_session_lock = Lock()
+
+
+def session_path(session_id):
+    """Find only the requested session, caching misses briefly."""
+    root = (Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser() / "sessions").resolve()
+    key = (root, session_id.lower())
+    with _session_lock:
+        cached, checked = _session_paths.get(key, (None, float('-inf')))
+        if cached is not None and cached.resolve() == cached and cached.is_file():
+            return cached
+        if cached is None and checked and time.monotonic() - checked < 60:
+            return None
+        try:
+            matches = (p for p in root.glob("????/??/??/rollout-*-" + key[1] + ".jsonl")
+                       if p.resolve() == p and p.is_file())
+            found = max(matches, default=None)
+        except OSError:
+            found = None
+        if len(_session_paths) >= 512:
+            _session_paths.clear()
+        _session_paths[key] = (found, time.monotonic())
+        return found
+
+
+@lru_cache(maxsize=512)
+def session_tokens(path, size, modified):
+    """Read a bounded tail and return only the latest valid cumulative total."""
+    try:
+        with path.open("rb") as stream:
+            offset = max(0, size - 4 * 1024 * 1024)
+            stream.seek(offset)
+            lines = stream.read(4 * 1024 * 1024).splitlines()
+        for line in reversed(lines):
+            if b'"token_count"' not in line:
+                continue
+            try:
+                event = json.loads(line)
+                payload = event.get("payload", {})
+                if event.get("type") != "event_msg" or payload.get("type") != "token_count":
+                    continue
+                total = payload["info"]["total_token_usage"]["total_tokens"]
+                if type(total) is int and total >= 0:
+                    return total
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+    except OSError:
+        pass
+    return None
+
+
+def add_live_tokens(target, session_id):
+    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+        return  # Keep explicitly supplied sample values for non-session IDs.
+    target.pop("tokens", None)
+    try:
+        path = session_path(session_id)
+        if path is not None:
+            stat = path.stat()
+            total = session_tokens(path, stat.st_size, stat.st_mtime_ns)
+            if total is not None:
+                target["tokens"] = total
+    except OSError:
+        pass
+
+
+def public_board(path):
+    projects = [p for p in read(path) if p.get("mode") != "removed"]
+    for item in projects:
+        item["runs"] = [verification(r, item["revision"]) for r in item["runs"]]
+        add_live_tokens(item, item.get("thread"))
+        for agent in item.get("agents", []):
+            add_live_tokens(agent, agent.get("id"))
+    return {"projects": projects}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def media(self, name):
+        board = self.server.board
+        file = media_folder(board) / name
+        if not re.fullmatch(r"[0-9a-f]{64}\.[a-z0-9]+", name) or file.suffix not in MEDIA:
+            return self.send_error(404)
+        try:
+            allowed = any(m["id"] == name for p in read(board) if p.get("mode") != "removed"
+                          for m in p.get("media", []))
+            if not allowed or file.resolve() != file or not file.is_file():
+                return self.send_error(404)
+            stream = file.open("rb")
+        except (OSError, ValueError):
+            return self.send_error(404)
+        with stream:
+            size = stream.seek(0, 2)
+            start, end = 0, size - 1
+            span = re.fullmatch(r"bytes=(\d{0,20})-(\d{0,20})", self.headers.get("Range", ""))
+            if span and any(span.groups()):
+                first, last = span.groups()
+                if first:
+                    start = int(first)
+                    if last:
+                        end = min(end, int(last))
+                else:
+                    start = max(0, size - int(last))
+                if start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            else:
+                self.send_response(200)
+            remaining = end - start + 1
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.headers_for_body(MEDIA[file.suffix], remaining)
+            stream.seek(start)
+            try:
+                while remaining:
+                    chunk = stream.read(min(remaining, 256 * 1024))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except ConnectionError:
+                pass  # Browsers cancel pending reads when seeking or changing tabs.
+
+    def do_GET(self):
+        if self.headers.get("Host") not in self.server.hosts:
+            return self.send_error(403)
+        if self.server.owner and self.headers.get_all("Tailscale-User-Login") != [self.server.owner]:
+            return self.send_error(403)
+        if self.path.startswith("/media/"):
+            return self.media(self.path[7:])
+        if self.path == "/api/board":
+            mime = "application/json"
+            try:
+                body = json.dumps(public_board(self.server.board)).encode()
+            except (OSError, ValueError):
+                return self.send_error(503)
+        elif self.path in FILES:
+            filename, mime = FILES[self.path]
+            body = (ASSETS / filename).read_bytes()
+        else:
+            return self.send_error(404)
+        self.send_response(200)
+        self.headers_for_body(mime + "; charset=utf-8", len(body))
+        self.wfile.write(body)
+
+    def headers_for_body(self, mime, length):
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(length))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        self.end_headers()
+
+
+def listener(stack, board, owner=None):
+    server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Handler))
+    server.board = board
+    server.owner = owner
+    server.hosts = {f"127.0.0.1:{server.server_port}"}
+    return server
+
+
+def tailscale_json(*args):
+    data = json.loads(subprocess.check_output(["tailscale", *args, "--json"], timeout=10))
+    return status_object(data)
+
+
+def status_object(value):
+    if not isinstance(value, dict):
+        raise ValueError("Unexpected Tailscale status format")
+    return value
+
+
+def serve_port(config):
+    # Never assume ports are free when the Serve configuration is unreadable.
+    used = set()
+    foreground = status_object(status_object(config).get("Foreground", {}))
+    for entry in [config, *foreground.values()]:
+        status_object(entry)
+        for key in ("TCP", "Web", "AllowFunnel"):
+            for host in status_object(entry.get(key, {})):
+                port = host.rsplit(":", 1)[-1]
+                if not port.isascii() or not port.isdigit():
+                    raise ValueError("Unexpected Tailscale port")
+                used.add(str(int(port)))
+    for port in ("443", "8443", "9443", "10443"):
+        if port not in used:
+            return port
+    raise ValueError("Dashboard HTTPS ports are already in use")
+
+
+def private_link(stack, board):
+    status = tailscale_json("status")
+    if status.get("BackendState") != "Running":
+        raise ValueError("Connect Tailscale first")
+    node = status_object(status["Self"])
+    owner = status["User"][str(node["UserID"])]["LoginName"]
+    domain = node["DNSName"]
+    if not isinstance(domain, str) or not isinstance(owner, str):
+        raise ValueError("Unexpected Tailscale identity")
+    domain = domain.rstrip(".")
+    if not owner or not domain or node.get("Tags"):
+        raise ValueError("A user-owned device with MagicDNS is required")
+    port = serve_port(tailscale_json("serve", "status"))
+    # A separate loopback listener requires Serve identity even if the proxy rewrites Host.
+    proxy = listener(stack, board, owner)
+    proxy.hosts.update({domain, domain + ":" + port})
+    Thread(target=proxy.serve_forever, daemon=True).start()
+    stack.callback(proxy.shutdown)
+    target = f"http://127.0.0.1:{proxy.server_port}"
+    process = stack.enter_context(subprocess.Popen(
+        ["tailscale", "serve", "--https=" + port, target], stdin=subprocess.DEVNULL))
+    stack.callback(process.terminate)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("board", type=Path)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("init")
+    serve = commands.add_parser("serve")
+    serve.add_argument("--tailscale", action="store_true", help="Share privately with the PC owner's Tailscale account")
+    add = commands.add_parser("add")
+    add.add_argument("key")
+    add.add_argument("title")
+    add.add_argument("--plan", action="store_true")
+    add.add_argument("--thread", type=UUID)
+    add.add_argument("--track", action="store_true", help="Monitor only")
+    media = commands.add_parser("attach")
+    media.add_argument("key")
+    media.add_argument("file", type=Path)
+    media.add_argument("--caption", required=True)
+    media.add_argument("--revision", help="Exact capture SHA, omit for work in progress")
+    update = commands.add_parser("update")
+    update.add_argument("key")
+    for field in ("branch", "revision", "current", "blocker", "next", "event", "note"):
+        update.add_argument("--" + field)
+    update.add_argument("--thread", type=UUID)
+    update.add_argument("--thread-status", choices=("running", "idle", "blocked", "completed", "failed", "unknown"))
+    update.add_argument("--model")
+    update.add_argument("--effort")
+    update.add_argument("--mode", choices=("active", "tracked", "removed"))
+    update.add_argument("--agents", action="store_true", help="Replace subagents from a JSON array on stdin")
+    update.add_argument("--step", type=int, help="One-based milestone number")
+    update.add_argument("--status", choices=STATES)
+    update.add_argument("--run", type=Path, help="Verification run directory (e.g. runs/build-42)")
+    args = parser.parse_args()
+    path = args.board.resolve()
+    if args.action == "init":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("x", encoding="utf-8") as out:
+            json.dump([project("integration", "Combined integration", "integration")], out)
+        return
+    projects = read(path)
+    if args.action == "serve":
+        with ExitStack() as stack:
+            server = listener(stack, path)
+            print(f"http://127.0.0.1:{server.server_port}/", flush=True)
+            try:
+                if args.tailscale:
+                    try:
+                        private_link(stack, path)
+                    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+                        print(f"Local dashboard only. Tailscale unavailable: {error}", flush=True)
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+        return
+    item = next((p for p in projects if p["id"] == args.key), None)
+    if getattr(args, "thread", None) and any(p is not item and p["thread"] == str(args.thread) for p in projects):
+        parser.error("Thread already registered. Update its existing entry.")
+    if args.action == "add":
+        if item or args.key == "overview" or not re.fullmatch("[a-z][a-z0-9-]*", args.key):
+            parser.error("Choose a unique lowercase slug")
+        item = project(args.key, args.title, "plan" if args.plan else "feature")
+        if args.thread:
+            item["thread"] = str(args.thread)
+        if args.track:
+            item["mode"] = "tracked"
+            item["current"] = "Awaiting first observation"
+        projects.append(item)
+    elif not item:
+        parser.error("Unknown project")
+    elif args.action == "attach":
+        if item.get("mode") == "removed":
+            parser.error("Restore the thread before attaching captures")
+        if args.revision is not None and not re.fullmatch("[0-9a-f]{40}", args.revision):
+            parser.error("Use the full lowercase Git SHA")
+        attach(path, item, args, parser)
+    else:
+        if args.mode:
+            if args.key == "integration":
+                parser.error("The integration owner must remain active")
+            item["mode"] = args.mode
+        if args.revision is not None and not re.fullmatch("[0-9a-f]{40}", args.revision):
+            parser.error("Use the full lowercase Git SHA")
+        steps = item["objectives"][0]["steps"]
+        if args.revision and item["revision"] and args.revision != item["revision"]:
+            for step in steps:
+                if step["status"] != "pending":
+                    step.update(status="stale", note="Recheck against the new revision")
+        if args.thread:
+            if item["thread"] != str(args.thread):
+                if item["thread"]:
+                    item.pop("media", None)
+                item.pop("agents", None)
+                item.pop("agentsUpdated", None)
+                for field in ("threadStatus", "model", "effort"):
+                    item.pop(field, None)
+            item["thread"] = str(args.thread)
+        if args.thread_status:
+            item["threadStatus"] = args.thread_status
+        if args.agents:
+            item["agents"] = agent_snapshot(parser)
+            item["agentsUpdated"] = now()
+        for field in ("branch", "revision", "current", "blocker", "next", "model", "effort"):
+            value = getattr(args, field)
+            if value is not None:
+                item[field] = value
+        if args.step is not None or args.status or args.note:
+            if not args.status or not args.step or not 1 <= args.step <= len(steps):
+                parser.error(f"Specify --step 1..{len(steps)} and --status")
+            steps[args.step - 1].update(status=args.status, note=args.note or "")
+        if args.run:
+            folder = args.run.resolve()
+            if not item["revision"] or not folder.is_dir() or not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", folder.name):
+                parser.error("Set --revision and supply an existing run directory with a simple ID (e.g. build-42)")
+            item["runs"] = [dict(folder=str(folder), revision=item["revision"])] + [
+                r for r in item["runs"] if r["folder"] != str(folder)][:5]
+        item["updated"] = now()
+        if args.event:
+            item["events"].insert(0, dict(at=item["updated"], text=args.event))
+            del item["events"][50:]
+    with NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as temp:
+        json.dump(projects, temp, indent=2)
+    Path(temp.name).replace(path)
+
+
+if __name__ == "__main__":
+    main()

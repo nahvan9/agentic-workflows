@@ -1,0 +1,13 @@
+# Report integration progress
+
+Follow the [dashboard CLI](../dashboard/README.md) from the installed skill folder. Keep the private board and adjacent media outside Git. The integration owner is the sole writer. On resume reuse the board, server and tab. Retain the serving session and share the verified local link after checking the page and `/api/board` against this run. Open the local view in the Codex side panel when available and appropriate.
+
+When authorized for private phone access, use `serve --tailscale`. Verify the actual owner-only HTTPS endpoint including port before sharing it. Never enable Funnel, replace routes or change network policy. If unavailable, give the reason and continue locally. Confirm a real update reaches the page. Leave reopen and stop instructions with the final snapshot.
+
+## Update on changes
+
+- Record dispatch, progress, handoff, retries, failures and delivery. Keep private paths, transcripts, credentials and raw logs out of display fields. Include the combined owner and optional architecture row. Use one-based milestones in displayed order. Record included tips as events. Clear resolved blockers.
+- During active coordination aim for snapshots every 15–30 seconds when practical. Use authorized parent replies and delegation events plus direct agent notifications. Keep actual activity, current task, model and effort separate from milestone status. Leave unknown settings empty. Never change a model to populate the display.
+- Set `--thread` to the real parent UUID. Prefer the child thread UUID as the agent ID, otherwise use its canonical path. Merge snapshots by stable ID and retain finished agents across partial reads. Pipe the complete JSON array to `--agents`. Omit the flag for unavailable data. Use `[]` only to clear it. Token totals cover lifetime usage of visible active and inactive sessions, deduplicated by UUID. Missing counts make the total partial.
+- Record each verification attempt with the exact revision and run directory when compatible. Otherwise summarize verified evidence manually. Check the original result before passing a milestone. Logs, media, agent counts and activity alone cannot prove success. Recheck affected milestones on revision changes.
+- Ask active feature owners for relevant captioned screenshots or short clips at visible milestones and handoff. Collect permitted evidence before cleanup. Use existing artifacts only for tracked threads. Avoid desktop captures and sensitive content. Attach with the actual clean capture revision or omit it for work in progress. Label comparisons, check previews and report missing evidence.

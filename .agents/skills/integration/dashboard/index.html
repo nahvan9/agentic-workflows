@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Integration Desk · Agentic Workflows</title>
+  <link rel="icon" href="brand.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to dashboard</a>
+  <header class="masthead">
+    <div class="brand">
+      <img src="brand.svg" width="58" height="40" alt="">
+      <span class="brand-name">Agentic Workflows</span>
+      <span class="brand-divider" aria-hidden="true"></span>
+      <span class="desk-name">Integration Desk</span>
+    </div>
+    <div class="connection">
+      <span id="connection-status" class="connection-status" data-state="offline" role="status">
+        <span class="status-dot" aria-hidden="true"></span><span id="connection-label">Offline</span>
+      </span>
+      <span class="connection-divider" aria-hidden="true"></span>
+      <span id="sync-clock" class="sync-clock">Waiting for sync</span>
+      <button id="refresh-button" class="refresh-button" type="button" aria-label="Refresh dashboard" title="Refresh dashboard">
+        <svg viewBox="0 0 24 24" width="27" height="27" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 8a8.5 8.5 0 0 0-14.5-2L3.5 8M3.5 3.5V8H8M4 16a8.5 8.5 0 0 0 14.5 2l2-2M20.5 20.5V16H16"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+  <main id="main" class="shell">
+    <nav class="project-nav" aria-label="Dashboard views">
+      <div id="project-tabs" class="project-tabs"></div>
+    </nav>
+    <div id="view"></div>
+  </main>
+</body>
+</html>
