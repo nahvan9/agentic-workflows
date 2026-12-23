@@ -143,19 +143,31 @@
       }, 1500);
     });
     title.append(button);
-    if (!agent) title.append(el("span", "thread-id", project.thread));
     return title;
   }
   const showAllAgents = new Set();
+  function agentSwitch(key, title, onChange) {
+    const toggle = el("button", "agent-filter", "Active only");
+    toggle.type = "button";
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", "Active only · " + title);
+    toggle.setAttribute("aria-checked", String(!showAllAgents.has(key)));
+    toggle.addEventListener("click", () => {
+      if (showAllAgents.has(key)) showAllAgents.delete(key);
+      else showAllAgents.add(key);
+      toggle.setAttribute("aria-checked", String(!showAllAgents.has(key)));
+      onChange();
+    });
+    return toggle;
+  }
   function agentList(project, agents) {
     const section = el("section", "agents");
     const header = el("div", "agents-heading");
     const running = agents.filter(a => a.status === "running").length;
-    const toggle = el("label", "agent-filter");
-    const input = el("input");
-    input.type = "checkbox";
-    input.checked = !showAllAgents.has(project.id);
-    toggle.append(input, "Active only");
+    const toggle = agentSwitch(project.id, project.title, () => {
+      filter();
+      box.scrollTop = 0;
+    });
     header.append(el("strong", "", "Subagents · " + running + " running"), toggle,
       el("span", "agents-updated", "Updated " + date(project.agentsUpdated)));
     const box = el("div", "agent-list");
@@ -183,15 +195,10 @@
     const empty = el("p", "agent-empty", "No active subagents. Turn off Active only to see the full list.");
     box.append(empty);
     const filter = () => {
-      for (const record of inactive) record.hidden = input.checked;
-      empty.hidden = !input.checked || running > 0;
+      const onlyActive = !showAllAgents.has(project.id);
+      for (const record of inactive) record.hidden = onlyActive;
+      empty.hidden = !onlyActive || running > 0;
     };
-    input.addEventListener("change", () => {
-      if (input.checked) showAllAgents.delete(project.id);
-      else showAllAgents.add(project.id);
-      filter();
-      box.scrollTop = 0;
-    });
     filter();
     section.append(header, box);
     return section;
@@ -217,13 +224,13 @@
   }
   const tokenFormat = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
   const hasTokens = agent => Number.isSafeInteger(agent.tokens) && agent.tokens >= 0;
-  function totalTokens() {
+  function totalTokens(thread) {
     const usage = new Map();
     function record(id, agent) {
       if (!usage.has(id)) usage.set(id, null);
       if (hasTokens(agent)) usage.set(id, Math.max(usage.get(id) ?? 0, agent.tokens));
     }
-    for (const project of projects) {
+    for (const project of thread ? [thread] : projects) {
       record(project.thread?.toLowerCase() || project, project);
       for (const agent of list(project.agents)) {
         // Canonical agent paths are local to a parent. Thread UUIDs are global.
@@ -235,64 +242,84 @@
     const sum = known.reduce((total, value) => total + value, 0);
     const missing = usage.size - known.length;
     const amount = known.length || !missing ? tokenFormat.format(sum) : "—";
-    const label = el("small", "", amount + " tokens" + (missing ? " (partial)" : " total"));
-    label.title = sum.toLocaleString() + " lifetime tokens across active and inactive agents" +
+    const label = el("small", thread ? "thread-total" : "", amount + " tokens" + (missing ? " (partial)" : " total"));
+    const scope = thread ? "for this thread and all its subagents" : "across active and inactive agents";
+    label.title = sum.toLocaleString() + " lifetime tokens " + scope +
       (missing ? " · " + missing + " unavailable" : "");
     label.setAttribute("aria-label", label.title);
     return label;
   }
-  function activeRow(agent) {
+  function activeRow(agent, status) {
     const row = el("div", "active-row");
     const known = hasTokens(agent);
     const tokens = el("span", "agent-tokens", known ? tokenFormat.format(agent.tokens) : "—");
     tokens.title = known ? agent.tokens.toLocaleString() + " lifetime tokens" : "Token count unavailable";
     tokens.setAttribute("aria-label", tokens.title);
     row.append(el("span", "active-task", agent.task), modelInfo(agent), tokens);
+    const running = status === "running";
+    row.dataset.status = status || "unknown";
+    const activity = running ? "Active" : status === "idle" ? "Inactive" : label(status || "unknown");
+    row.firstChild.append(el("small", "agent-activity", " · " + activity));
     return row;
   }
-  function activeAgents() {
+  function overviewAgentList() {
+    const showAll = showAllAgents.has("overview");
     const groups = [];
     let count = 0;
     const byStrength = (a, b) => rank(models, a.model) - rank(models, b.model)
       || rank(efforts, a.effort) - rank(efforts, b.effort) || a.task.localeCompare(b.task);
     for (const project of projects) {
       const running = project.threadStatus === "running";
-      const children = list(project.agents).filter(a => a.status === "running").sort(byStrength);
-      if (!running && !children.length) continue;
-      count += Number(running) + children.length;
+      const agents = list(project.agents);
+      const active = agents.filter(a => a.status === "running");
+      if (!showAll && !running && !active.length) continue;
+      count += Number(running) + active.length;
+      const children = (showAll ? [...agents] : active).sort(byStrength);
       groups.push({ ...project, task: project.current || project.title, running, children });
     }
     groups.sort(byStrength);
-    const section = el("details", "active-agents panel");
-    section.dataset.key = "active-agents";
-    section.open = true;
-    const heading = el("summary");
-    heading.append(el("strong", "", "Active agents"), el("span", "", count),
-      totalTokens(), el("i", "chevron"));
     const tasks = el("ul", "agent-list");
     tasks.dataset.project = "overview";
     for (const group of groups) {
       const row = el("li");
-      if (group.running) {
-        const parent = activeRow(group);
-        if (group.title !== group.task) parent.firstChild.prepend(el("strong", "", group.title + " · "));
+      const title = el("strong", "", group.title);
+      const total = totalTokens(group);
+      if (group.running || showAll) {
+        const task = group.title === group.task ? "" : " · " + group.task;
+        const parent = activeRow({ ...group, task }, group.threadStatus);
+        parent.firstChild.prepend(title, total);
         row.append(parent);
       } else {
-        row.append(el("div", "agent-empty", group.title + " · Subagents only"));
+        const context = el("div", "agent-empty");
+        context.append(title, total, " · Subagents only");
+        row.append(context);
       }
       if (group.children.length) {
         const children = el("ul");
         for (const agent of group.children) {
           const child = el("li");
-          child.append(activeRow(agent));
+          child.append(activeRow(agent, agent.status));
           children.append(child);
         }
         row.append(children);
       }
       tasks.append(row);
     }
-    if (!count) tasks.append(el("li", "agent-empty", "No agents running."));
-    section.append(heading, tasks);
+    if (!groups.length) tasks.append(el("li", "agent-empty", showAll ? "No agents recorded." : "No agents running."));
+    return { count, tasks };
+  }
+  function activeAgents() {
+    const section = el("details", "active-agents panel");
+    section.dataset.key = "active-agents";
+    section.open = true;
+    const heading = el("summary");
+    const { count, tasks } = overviewAgentList();
+    heading.append(el("strong", "", "Active agents"), el("span", "", count),
+      totalTokens(), el("i", "chevron"));
+    const toggle = agentSwitch("overview", "Overview", () => {
+      section.lastElementChild.replaceWith(overviewAgentList().tasks);
+    });
+    section.append(heading, toggle, tasks);
     return section;
   }
   function overview() {
@@ -308,7 +335,10 @@
       row.dataset.status = projectStatus(project);
       const p = progress(steps(project));
       const info = el("span", "row-info");
-      info.append(referenceName(project), el("span", "row-task", taskLabel(project, project.blocker || project.current)));
+      const title = referenceName(project);
+      title.append(totalTokens(project));
+      if (project.thread) title.append(el("span", "thread-id", project.thread));
+      info.append(title, el("span", "row-task", taskLabel(project, project.blocker || project.current)));
       const latest = project.runs[0];
       const agents = list(project.agents);
       const notes = [];

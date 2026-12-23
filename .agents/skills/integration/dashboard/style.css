@@ -318,8 +318,22 @@ h3 { font-size: clamp(17px, 1.38vw, 20px); font-weight: 700; letter-spacing: -.0
 .agents { margin-bottom: 10px; }
 .agents-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; align-items: baseline; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .agents-heading strong { font-size: 14px; color: var(--text); }
-.agent-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; color: var(--text); font-size: 13px; }
-.agent-filter input { width: 18px; height: 18px; margin: 0; accent-color: var(--teal); cursor: pointer; }
+.agent-filter { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 13px; }
+.agent-filter::before { content: ""; width: 36px; height: 20px; border-radius: 12px; background: var(--faint); }
+.agent-filter::after { content: ""; position: absolute; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--page); }
+.agent-filter[aria-checked="true"]::before { background: var(--teal); }
+.agent-filter[aria-checked="true"]::after { transform: translateX(16px); }
+@media (prefers-reduced-motion: no-preference) {
+  .agent-filter::after { transition: transform 150ms ease; }
+  .agent-filter::before { transition: background-color 150ms ease; }
+}
+.active-agents > .agent-filter { margin: 0 12px; }
+.agent-activity { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.active-task { position: relative; padding-left: 15px; }
+.active-task::before { content: ""; position: absolute; left: 0; top: 4.5px; width: 8px; height: 8px; border: 1px solid var(--faint); border-radius: 50%; }
+.active-row[data-status="running"] .active-task::before { background: var(--teal); border-color: var(--teal); }
+.active-row[data-status="running"] .agent-activity { color: var(--teal); }
+.active-row:is([data-status="blocked"], [data-status="failed"]) .agent-activity { color: #ffaaa5; }
 .agents-updated { margin-left: auto; }
 .agent-empty { margin: 0; padding: 10px; font-size: 13px; color: var(--muted); }
 @media (max-width: 540px) {
@@ -351,10 +365,14 @@ h3 { font-size: clamp(17px, 1.38vw, 20px); font-weight: 700; letter-spacing: -.0
 .active-agents .chevron { margin-left: 4px; }
 .active-agents ul { margin: 0; padding: 0; list-style: none; border: none; border-radius: 0; }
 .active-agents .agent-list { max-height: min(40vh, 360px); }
+@media (max-width: 620px), (pointer: coarse) {
+  .active-agents .agent-list { max-height: none; overflow: visible; }
+}
 .active-agents .agent-list > li { border-top: 1px solid var(--line); }
 .active-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 175px) 58px; align-items: center; gap: 6px; padding: 6px 14px; font-size: 13px; line-height: 17px; overflow-wrap: anywhere; }
 .active-agents .agent-list > li > .active-row { background: var(--panel-raised); }
 .agent-tokens { text-align: right; font-variant-numeric: tabular-nums; }
+.thread-total { display: inline-block; margin-left: 6px; font-size: 12px; color: #a9c7ff; font-variant-numeric: tabular-nums; }
 .active-agents ul ul li { position: relative; padding-left: 24px; color: var(--muted); }
 .active-agents ul ul li::before { content: ""; position: absolute; top: 0; bottom: 0; left: 19px; border-left: 1px solid var(--line); }
 .active-agents ul ul li:last-child::before { bottom: 50%; }

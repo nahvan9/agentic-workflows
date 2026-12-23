@@ -1,6 +1,10 @@
 # Integration Desk
 
-A single coordinator updates a private JSON board. The read-only browser polls every three seconds. Expand an overview row to copy references or show inactive agents. Open a thread tab for milestones, verification, activity and media. Swipe sideways through expanded captures or down to close.
+A single coordinator updates a private JSON board. The read-only browser polls every three seconds. Expand a feature row for subagent details and copyable references. Open a thread tab for milestones, verification, activity and media. Swipe sideways through expanded captures or down to close.
+
+The **Active agents** tree and each feature's subagent list have independent **Active only** switches, on by default. Turn off the overview switch to see inactive agents and their usage. Filled dots mark running agents. Hollow dots appear beside other agents with their reported status. The tree expands to its full height on phones and can be collapsed from its heading.
+
+The count in the heading always shows running agents. Token totals include inactive agents even when hidden. Each feature title shows the combined lifetime usage of its thread and subagents. The right column in the tree shows individual usage. A partial total means at least one count is unavailable.
 
 ## Quick start
 
