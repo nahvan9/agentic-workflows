@@ -85,6 +85,8 @@ For one feature, the batch may be a single tip. For integration, freeze the list
 
 Run the required suite once per stable batch unless project rules or changed inputs require more. Reuse earlier evidence only when policy permits and revision, inputs, tools, settings and coverage match. A new combined revision needs its own applicable checks. For remote-only CI, complete local prerequisites, obtain push authority and report CI as pending until its result matches the pushed revision. Missing required checks block a claim of readiness.
 
+Use the [verification and validation guide](verification.md) to plan parallel runs, check evidence reuse and measure speedups without losing coverage.
+
 ## 6. Validate the outcome and hand off
 
 **Validation asks whether the result solves the intended problem.** Exercise the actual workflow with representative inputs. Compare observed results to each criterion from step 1. Include visible behavior, recovery and any deliverable a person will use. A passing suite can coexist with an unusable outcome. Record discrepancies and any scenarios that still require human judgment.

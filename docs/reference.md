@@ -17,7 +17,7 @@ Use the [bootstrap launcher](../.agents/skills/bootstrap-project/SKILL.md) to se
 
 ## Field guides and templates
 
-Read the [development workflow](workflow.md) and [prompting guide](prompting.md). Start with a template for [architecture](../templates/architecture.md), [a feature](../templates/feature.md), [integration](../templates/integration.md), [human acceptance](../templates/acceptance.md) or [performance comparisons](../templates/performance.md).
+Read the [development workflow](workflow.md), [prompting guide](prompting.md) and [guide to faster verification and validation](verification.md). Start with a template for [architecture](../templates/architecture.md), [a feature](../templates/feature.md), [integration](../templates/integration.md), [human acceptance](../templates/acceptance.md) or [performance comparisons](../templates/performance.md).
 
 ## Maintaining the launcher
 

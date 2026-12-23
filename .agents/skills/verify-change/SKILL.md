@@ -15,8 +15,16 @@ Read the target project's instructions, CI configuration and scripts. Confirm co
 | Feature or shared contract | Exercise the changed behavior, regressions, reference consumers and supported compatibility paths. Check that intended tests actually ran. |
 | Combined candidate | Run the project's required combined checks against the clean exact candidate and verify any deliverable and its identity. |
 
-Select coverage once for the batch. Broaden it if automatic selection misses behavioral risk. Keep one owner per stable checkout and coordinate conflicting jobs, shared resources and interactive checks. Let independent checkouts proceed when resources permit. Avoid disrupting an active desktop.
+## Reduce verification cost
 
-Record the command, environment, inputs, revision or dirty state, run identifier, outputs and omissions. Inspect results beyond the exit code. Trace reused evidence to the original run and ensure inputs and coverage still match under project policy. Mark missing, partial, blocked, stale and failed results explicitly.
+- Plan once for the stable batch. Include all unverified changes, deletions, both sides of renames and affected consumers. Broaden automatic selections that miss behavioral risk. Use focused regressions during development. Go directly to a required combined run when it covers the lower tiers. Preserve mandatory earlier checks.
+- For each required step, record run, reuse or blocked and why. A warm cache alone cannot establish a pass. Reuse only when project policy permits matching inputs, tools, platform, options and coverage. Check intact original evidence and its original expiry. A newer overlapping failure blocks older passes. If uncertain, rerun the affected suite.
+- Keep one owner per stable checkout. Isolate writable resources for parallel suites and reserve exclusive devices without disrupting an active desktop. Balance groups by measured duration including startup delays. Reconcile fresh discovery with one passing result per expected case, platform and configuration. Flag missing, duplicate, skipped or misplaced results. Keep retries distinct.
+- For validation, group compatible acceptance checks into a representative walkthrough. Include recovery and record assistance. Keep judgments about usability and human acceptance separate from automation.
+- Compare optimizations using fresh matched runs in both orders. Compare case identities, outcomes and required artifacts before reporting elapsed time including setup and cleanup. Report uncertainty and coverage gaps.
 
-On failure preserve the original evidence, find the first actionable error and distinguish product, infrastructure and cleanup problems. Diagnose before retrying. Route fixes to the responsible owner. Recheck affected coverage and outstanding broader requirements. Preserve evidence before releasing only resources you own. Report technical results separately from review and human acceptance.
+## Record results and handle failures
+
+Record the command, environment, inputs, revision or dirty state, original run ID, outputs and omissions. Inspect results beyond the exit code. Mark missing, partial, blocked, stale and failed results explicitly.
+
+Preserve the original evidence and identify the first actionable error. Distinguish product, infrastructure and cleanup problems. Diagnose before retrying and route fixes to the responsible owner. Recheck affected coverage and outstanding broader requirements. Release only resources you own. Report technical results separately from review and human acceptance.
