@@ -10,7 +10,7 @@
   };
   const list = (value) => Array.isArray(value) ? value : [];
   const agentStates = ["running", "blocked", "failed", "pending", "unknown", "cancelled", "completed"];
-  const states = new Set([...agentStates, "passed", "reused", "stale"]);
+  const states = new Set([...agentStates, "idle", "passed", "reused", "stale"]);
   const state = (value) => states.has(value) ? value : "pending";
   const label = (value) => {
     if (value === "observed") return "Log observed · awaiting report";
@@ -96,8 +96,7 @@
     row.append(el("dt", "", name), el("dd", "", value || "—"));
     return row;
   }
-  function projectStatus(project) {
-    if (project.blocker) return "blocked";
+  function milestoneStatus(project) {
     return status(steps(project));
   }
   function referenceName(project, agent) {
@@ -332,7 +331,7 @@
       const disclosure = el("details", "project-disclosure");
       disclosure.dataset.key = "overview:" + project.id;
       const row = el("summary", "project-row");
-      row.dataset.status = projectStatus(project);
+      row.dataset.status = milestoneStatus(project);
       const p = progress(steps(project));
       const info = el("span", "row-info");
       const title = referenceName(project);
@@ -342,19 +341,27 @@
       const latest = project.runs[0];
       const agents = list(project.agents);
       const notes = [];
+      if (project.blocker) notes.push("Blocker reported");
+      if (["failed", "blocked", "stale"].includes(row.dataset.status)) {
+        notes.push("Milestones · " + label(row.dataset.status));
+      }
+      if (project.integrated) notes.push("Passed in integration · " + project.reconciliations[0].scope);
       if (agents.length) notes.push(agents.filter(a => a.status === "completed").length + "/" + agents.length + " subagents done");
       for (const status of ["blocked", "failed"]) {
         const count = agents.filter(a => a.status === status).length;
-        if (count) notes.push(count + " " + status);
+        if (count) notes.push(count + " subagent" + (count === 1 ? " " : "s ") + status);
       }
-      if (latest) notes.push(latest.task + " · " + label(latest.status));
+      if (latest && !project.integrated) {
+        const source = project.id === "integration" ? "Combined" : "Standalone";
+        notes.push(source + " run · " + latest.task + " · " + label(latest.status));
+      }
       if (notes.length) info.append(el("span", "row-checks", notes.join(" · ")));
       const meter = el("span", "row-meter");
       meter.append(el("span", "", p.count + "/" + p.total), bar(p, project.title + " progress"));
-      row.append(info, badge(row.dataset.status), meter, el("span", "row-arrow", "›"));
+      row.append(info, badge(project.threadStatus || "unknown"), meter, el("span", "row-arrow", "›"));
       const fields = el("dl", "project-fields");
       if (project.blocker) fields.append(field("Task", project.current));
-      fields.append(field("Blocker", project.blocker || "None recorded"),
+      fields.append(field("Milestones", label(row.dataset.status)), field("Blocker", project.blocker || "None recorded"),
         field("Next", project.next), field("Branch", project.branch),
         field("Revision", project.revision.slice(0, 10)), field("Updated", date(project.updated)));
       const actions = el("div", "row-actions");
@@ -412,7 +419,8 @@
       for (const step of items) {
         const item = el("li", "step-row");
         item.dataset.status = state(step.status);
-        item.append(el("span", "step-check"), el("span", "", step.title + " · " + label(step.status)));
+        const result = step.integrated ? "Passed in integration" : label(step.status);
+        item.append(el("span", "step-check"), el("span", "", step.title + " · " + result));
         if (step.note) item.append(el("span", "step-note", step.note));
         checks.append(item);
       }
@@ -423,9 +431,9 @@
     const side = el("div", "side-column");
     const info = el("section", "panel");
     const ih = el("div", "panel-header");
-    ih.append(el("h2", "", "Work status"), badge(projectStatus(project)));
+    ih.append(el("h2", "", "Thread activity"), badge(project.threadStatus || "unknown"));
     const fields = el("dl", "project-fields card-body");
-    fields.append(field("Blocker", project.blocker || "None recorded"), field("Next", project.next), field("Updated", date(project.updated)));
+    fields.append(field("Milestones", label(milestoneStatus(project))), field("Blocker", project.blocker || "None recorded"), field("Next", project.next), field("Updated", date(project.updated)));
     info.append(ih, fields);
     side.append(info);
     const runs = el("section", "panel");
@@ -433,6 +441,22 @@
     rh.append(el("h2", "", "Verification"));
     runs.append(rh);
     const rb = el("div", "verification-body");
+    for (const [i, record] of list(project.reconciliations).entries()) {
+      const { original, combined, revision, candidate } = record.evidence;
+      const active = i === 0 && project.integrated;
+      const entry = el("div", "run-entry");
+      const link = el("a", "", active ? "Passed in integration" : "Historical integration pass");
+      link.href = "#integration";
+      const failed = original.steps.filter(s => s.status === "failed").map(s => s.name).join(", ");
+      entry.append(link, el("div", "", record.scope),
+        el("div", "project-note", combined.task + " · " + combined.id + " · " + candidate.slice(0, 10)),
+        el("div", "project-note", "Standalone failed · " + failed + " · " + original.id + " · " + revision.slice(0, 10)));
+      if (active && project.creditedRelease) {
+        entry.append(el("div", "project-note", "Reused by release · " + project.creditedRelease));
+      }
+      if (record.previous.note) entry.append(el("div", "project-note", "Previous note · " + record.previous.note));
+      rb.append(entry);
+    }
     for (const run of list(project.runs)) {
       const entry = el("details", "run-entry");
       entry.dataset.key = project.id + ":" + run.id;

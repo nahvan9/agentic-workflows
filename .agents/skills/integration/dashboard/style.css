@@ -416,7 +416,8 @@ h3 { font-size: clamp(17px, 1.38vw, 20px); font-weight: 700; letter-spacing: -.0
 .objectives-panel > .objective-row { margin: 0 14px; }
 .step-row { flex-wrap: wrap; }
 .step-note { flex-basis: 100%; margin-left: 25px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
-.run-entry { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.run-entry { padding: 10px 0; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+.run-entry a { color: var(--teal); }
 .run-entry:last-child { border: 0; }
 .run-entry summary { list-style-position: inside; }
 .empty-state { padding: 24px 0; color: var(--muted); }

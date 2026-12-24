@@ -43,6 +43,49 @@ Use `update api --revision <full-lowercase-40-character-SHA> --run path/to/build
 
 The ID and commit must match the folder and current revision. Use ASCII letters, digits, underscores or hyphens for task and step names. Steps start with a letter and allow up to 61 characters. Step states match `update --status`. Run states are passed, failed or stale. A pass requires a nonempty list of valid steps, each passed or reused. Inconsistent passes display as stale. Missing or mismatched evidence defaults to stale. Without a report, recent `*.txt` logs suggest running for 15 minutes. Only eligible log names appear and logs never prove success.
 
+## Credit a combined pass
+
+The thread badge reports activity. Milestones, blockers and verification reports are separate. A passing combined run never automatically clears a failed feature.
+
+To support reconciliation, include two additional fields in each `results.json`. Existing reports without these fields still display normally.
+
+- `completedAt` is the actual completion time in ISO 8601 with a UTC offset. The combined run must finish strictly later. Directory names have no time semantics.
+- `required` is a nonempty list of exact, case-sensitive check IDs. Normalize runner-specific aliases and parallel groups into unique `steps` before attaching. Use distinct IDs for distinct platforms or configurations. Expand umbrella suites only where actual results establish each check. Leave filtered and partial runs ineligible. The desk rejects nonempty `testFilter`, `filter`, `partial` or unnormalized `parallelSteps` for reconciliation.
+
+For example, after a failed `unit_tests` check, this combined report can provide evidence. The original report must identify the failed step and its own earlier completion time and required checks.
+
+```json
+{
+  "id": "build-10",
+  "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "task": "CI",
+  "completedAt": "2026-01-10T10:15:00Z",
+  "required": ["unit_tests", "lint"],
+  "status": "passed",
+  "steps": [{"step": "unit_tests", "status": "passed"}, {"step": "lint", "status": "reused"}]
+}
+```
+
+Attach the latest run to each row with `update --revision` and `--run`. Inspect the underlying test results. Both required lists must be covered. Every failed check must pass freshly. Other required checks can use valid reused evidence under project policy. The desk cannot verify Git inclusion or individual tests inside a check. Only after confirming both the unchanged feature tip in the clean candidate and complete test coverage, run the following with full lowercase commit IDs and a short public scope.
+
+```powershell
+python desk.py $board reconcile api --revision $featureSha --candidate $candidateSha --run-id build-10 --scope "API unit tests, 42/42" --confirm-coverage
+```
+
+Only an active feature can show **Passed in integration**. This overlays its Verification milestone without editing the standalone milestone or report. Thread activity and other milestones stay independent. A changed report, revision, retry, replacement thread or withdrawal of the feature invalidates the displayed credit. The detail tab keeps the previous decision, scope and failure as history. Use a new run directory for every retry and recheck eligibility before confirming again.
+
+### Direct release reuse
+
+Record the owner-confirmed pass before the release. Attach every attempt in order using distinct directories and IDs. The very next combined attempt can retain that credit if its task is `Release` or `Final`, its candidate revision matches, and its complete passing report finishes later. Both the original failure and confirmed combined report must remain intact. The release must cover its own and the feature's required checks.
+
+For every previously failed check, report `reused` with `from` set to the confirmed run ID and `directory` set to the exact absolute directory stored for that run. An example step on a Unix runner follows.
+
+```json
+{"step":"unit_tests","status":"reused","from":"build-10","directory":"/work/runs/build-10"}
+```
+
+The desk compares these fields locally. It never follows paths from the report. The detail view shows the standalone failure, combined pass and release ID. An intervening attempt, indirect reuse, mismatched provenance or another release ends the carryover. A fresh rerun requires a new owner decision. The dashboard can only account for attempts that were attached.
+
 ## Privacy
 
 Keep boards, captures and runs outside version control. Anyone with local access to the listener can read visible board fields, including IDs, assignments, results, notes and attached media. Run directory paths and log contents stay local. For UUIDs, the server reads up to the last 4 MiB of matching rollout files under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and returns only cumulative token counts. Totals deduplicate session IDs across active and inactive work and show partial coverage when counts are missing.

@@ -46,6 +46,14 @@ Recognize `Title (thread: <id>)` and `Title (thread: <id>) → Name (agent: <id>
 - Route shared design issues to architecture, feature defects to the responsible owner and material product choices to the user. Assign a single authorized writer for a shared change. Distribute the reviewed revision and migration steps. Continue unrelated work.
 - Confirm exact reviewed tips, required evidence and dependency order against Git. Freeze the candidate list and track later changes separately. Own combined wiring and conflict resolution. Obtain [independent review](../code-reviewer/SKILL.md) of proposed commits including merge resolutions. Diagnose failures before retrying.
 
+## Reconcile a standalone failure
+
+If the latest feature run failed and the combined candidate later passed, inspect the clean candidate and verify that it includes the exact feature tip unchanged. Check the actual failed cases and all required coverage on the applicable platforms. Leave gaps visible when evidence is filtered, incomplete or unrelated.
+
+Only the integration owner may [record a scoped integration pass](dashboard/README.md#credit-a-combined-pass). Preserve the standalone result, blockers and actual thread activity. Recheck after retries or evidence changes. This affects the feature's Verification display only. Complete the combined delivery checks independently.
+
+Record the qualifying combined pass before attaching the release run. Attach every attempt in order. Only the immediately following passing release on the same revision may carry this credit forward, and only with [direct reuse evidence](dashboard/README.md#direct-release-reuse) for every previously failed check. An intervening attempt requires fresh review.
+
 ## Deliver and stop
 
 [Verify](../verify-change/SKILL.md) the clean combined revision with the project's required checks. Report included tips, candidate ID, branch and push status, original run IDs, gaps, evaluation steps and matching artifacts or checksums when applicable. Keep failed or partial candidates clearly labeled. Preserve evidence. Stop for human evaluation. Route feedback to the same owners and refresh affected review, verification and acceptance. Promotion requires explicit direction for the accepted revision.

@@ -68,7 +68,7 @@ def agent_snapshot(parser):
     return agents
 
 
-def verification(entry, revision):
+def verification(entry, revision, *, evidence=False):
     """Only expose step names and states. Logs alone never establish a pass."""
     folder = Path(entry["folder"])
     run = dict(id=folder.name, task="Verification", status="stale", steps=[])
@@ -83,7 +83,8 @@ def verification(entry, revision):
             run["steps"] = [dict(name=p.stem, status="observed") for p in logs
                             if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,60}", p.stem)]
             return run
-        data = read(result)
+        raw = result.read_bytes()
+        data = json.loads(raw.decode("utf-8-sig"))
         if data["id"] != folder.name or data["commit"] != revision:
             return run
         raw_steps = data["steps"]
@@ -99,15 +100,110 @@ def verification(entry, revision):
             state = state.lower() if isinstance(state, str) else "stale"
             steps.append(dict(name=name, status=state if state in STATES else "stale"))
         state = data["status"].lower()
-        if state == "passed" and (not steps or len(steps) != len(raw_steps)
+        if state == "passed" and (data.get("error") or data.get("failures")
+                                  or not steps or len(steps) != len(raw_steps)
                                   or any(s["status"] not in ("passed", "reused") for s in steps)):
             state = "stale"
         if re.fullmatch(r"[A-Za-z0-9_-]+", data["task"]):
             run.update(task=data["task"], steps=steps,
                        status=state if state in ("passed", "failed", "stale") else "stale")
+        if evidence:
+            # Only normalized, complete reports can support a cross-run claim.
+            required = data["required"]
+            completed = datetime.fromisoformat(data["completedAt"])
+            if (completed.tzinfo is None or not isinstance(required, list) or not required
+                    or not all(isinstance(name, str) and re.fullmatch(
+                        r"[A-Za-z][A-Za-z0-9_-]{0,60}", name) for name in required)
+                    or len(steps) != len(raw_steps) or len({s["name"] for s in steps}) != len(steps)
+                    or any(s["status"] not in ("passed", "failed", "reused") for s in steps)
+                    or any(data.get(key) for key in ("filter", "testFilter", "partial", "parallelSteps"))):
+                return run
+            # Compare report claims only against a path already attached by the owner.
+            # Never open a path from a report or publish it in the browser projection.
+            reused = {s["step"]: (s.get("from"), s.get("directory")) for s in raw_steps
+                      if s["status"].lower() == "reused"}
+            run["_proof"] = dict(required=required, completed=completed, digest=sha256(raw).hexdigest(),
+                                 folder=str(folder), reused=reused)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass  # File unavailable or still being written. Retry on the next refresh.
     return run
+
+
+def combined_evidence(item, parent):
+    """The owner verifies inclusion. Reports prove order and named check outcomes."""
+    if (item["objectives"][0]["id"] != "feature" or item.get("mode", "active") != "active"
+            or not item["runs"] or not parent["runs"]):
+        return None
+    original, combined = item["runs"][0], parent["runs"][0]
+    before, after = original.get("_proof"), combined.get("_proof")
+    if (not before or not after or original["status"] != "failed" or combined["status"] != "passed"
+            or after["completed"] <= before["completed"]):
+        return None
+    failed = {s["name"] for s in original["steps"] if s["status"] == "failed"}
+    passed = {s["name"] for s in combined["steps"] if s["status"] == "passed"}
+    covered = {s["name"] for s in combined["steps"]}
+    if not failed or not failed <= passed or not set(before["required"] + after["required"]) <= covered:
+        return None
+
+    def snapshot(run):
+        return {key: value for key, value in run.items() if key != "_proof"}
+
+    return dict(revision=item["revision"], candidate=parent["revision"],
+                original=snapshot(original), combined=snapshot(combined),
+                digests=[before["digest"], after["digest"]])
+
+
+def latest(project):
+    runs = project["runs"][:1]
+    return dict(project, runs=[verification(r, project["revision"], evidence=True) for r in runs])
+
+
+RELEASE_TASKS = ("Release", "Final")
+
+
+def current_credit(item, parent, mode):
+    expected = item["reconciliations"][0]["evidence"]
+    if mode is True:
+        return combined_evidence(item, parent) == expected
+    if mode != "release" or len(parent["runs"]) < 2:
+        return False
+    release, source = parent["runs"][:2]
+    if (source["task"] in RELEASE_TASKS or release["task"] not in RELEASE_TASKS
+            or release["status"] != "passed" or release["id"] == source["id"]
+            or combined_evidence(item, dict(parent, runs=[source])) != expected):
+        return False
+    proof, prior = release.get("_proof"), source["_proof"]
+    if not proof or proof["completed"] <= prior["completed"]:
+        return False
+    required = set(item["runs"][0]["_proof"]["required"] + proof["required"])
+    if not required <= {s["name"] for s in release["steps"]}:
+        return False
+    # Each previously failed check must reuse the exact owner-confirmed run.
+    for step in expected["original"]["steps"]:
+        if step["status"] == "failed":
+            origin = proof["reused"].get(step["name"])
+            if origin != (source["id"], prior["folder"]):
+                return False
+    item["creditedRelease"] = release["id"]
+    return True
+
+
+def reconcile(item, parent, args, parser):
+
+    evidence = combined_evidence(latest(item), latest(parent))
+    if (not evidence or args.revision != evidence["revision"] or args.candidate != evidence["candidate"]
+            or args.run_id != evidence["combined"]["id"] or not args.scope.strip()):
+        parser.error("Require matching active feature and candidate, scope, and a newer complete "
+                     "integration pass covering the failed checks and both required lists")
+    step = item["objectives"][0]["steps"][2]
+    if step["status"] not in ("failed", "pending", "passed"):
+        parser.error("Resolve blocked, running or stale Verification before reconciliation")
+    history = item.setdefault("reconciliations", [])
+    record = dict(evidence=evidence, scope=args.scope.strip(), previous=step.copy())
+    if not history or history[0] != record:
+        history.insert(0, record)
+    item["useIntegration"] = True
+    item["updated"] = now()
 
 
 def media_folder(board):
@@ -222,8 +318,22 @@ def add_live_tokens(target, session_id):
 
 def public_board(path):
     projects = [p for p in read(path) if p.get("mode") != "removed"]
+    parent = next((p for p in projects if p["id"] == "integration"), None)
     for item in projects:
-        item["runs"] = [verification(r, item["revision"]) for r in item["runs"]]
+        item["runs"] = [verification(r, item["revision"], evidence=i == 0 or (item is parent and i == 1))
+                        for i, r in enumerate(item["runs"])]
+    for item in projects:
+        history = item.get("reconciliations", [])
+        mode = item.pop("useIntegration", False)
+        if mode and parent and history and current_credit(item, parent, mode):
+            item["objectives"][0]["steps"][2].update(
+                status="passed", note=history[0]["scope"], integrated=True)
+            item["integrated"] = True
+        for record in history:
+            record["evidence"].pop("digests", None)
+    for item in projects:
+        for run in item["runs"]:
+            run.pop("_proof", None)
         add_live_tokens(item, item.get("thread"))
         for agent in item.get("agents", []):
             add_live_tokens(agent, agent.get("id"))
@@ -393,6 +503,13 @@ def main():
     media.add_argument("file", type=Path)
     media.add_argument("--caption", required=True)
     media.add_argument("--revision", help="Exact capture SHA, omit for work in progress")
+    link = commands.add_parser("reconcile", allow_abbrev=False,
+                               help="Credit a verified combined run to a failed feature")
+    link.add_argument("key")
+    for field in ("revision", "candidate", "run-id", "scope"):
+        link.add_argument("--" + field, required=True)
+    link.add_argument("--confirm-coverage", action="store_true", required=True,
+                      help="Attest exact feature inclusion and complete coverage including failed tests")
     update = commands.add_parser("update")
     update.add_argument("key")
     for field in ("branch", "revision", "current", "blocker", "next", "event", "note"):
@@ -443,6 +560,8 @@ def main():
         projects.append(item)
     elif not item:
         parser.error("Unknown project")
+    elif args.action == "reconcile":
+        reconcile(item, next(p for p in projects if p["id"] == "integration"), args, parser)
     elif args.action == "attach":
         if item.get("mode") == "removed":
             parser.error("Restore the thread before attaching captures")
@@ -450,6 +569,17 @@ def main():
             parser.error("Use the full lowercase Git SHA")
         attach(path, item, args, parser)
     else:
+        changed = ((args.revision and args.revision != item["revision"])
+                   or (args.thread and str(args.thread) != item["thread"]))
+        new_run = args.run and (not item["runs"] or str(args.run.resolve()) != item["runs"][0]["folder"])
+        if changed or new_run:
+            for affected in projects if args.key == "integration" else [item]:
+                prior = affected.pop("useIntegration", None)
+                if (not changed and args.key == "integration" and prior is True
+                        and current_credit(latest(affected), latest(item), prior)):
+                    affected["useIntegration"] = "release"
+        if args.step == 3 or args.mode in ("tracked", "removed"):
+            item.pop("useIntegration", None)
         if args.mode:
             if args.key == "integration":
                 parser.error("The integration owner must remain active")
