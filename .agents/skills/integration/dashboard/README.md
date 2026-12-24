@@ -86,8 +86,14 @@ For every previously failed check, report `reused` with `from` set to the confir
 
 The desk compares these fields locally. It never follows paths from the report. The detail view shows the standalone failure, combined pass and release ID. An intervening attempt, indirect reuse, mismatched provenance or another release ends the carryover. A fresh rerun requires a new owner decision. The dashboard can only account for attempts that were attached.
 
+## Estimated API cost
+
+The agent tree, feature rows and overview show estimated lifetime USD beside tokens. The desk applies the displayed model's rates to the entire session, including earlier work under other models. The rate table in `desk.py` uses [OpenAI Standard short-context pricing](https://developers.openai.com/api/docs/pricing.md) checked on 2026-12-23. It runs locally without a billing API call. Refresh the table when rates or supported model IDs change.
+
+Uncached input is total input minus cached input. Price those two portions separately and count output once, including reasoning. Totals sum unrounded amounts once per session UUID, including inactive agents even when hidden. If rows disagree on cost for the same session and token count, the total counts those tokens once and omits the disputed cost. A dash means unavailable. A partial cost includes only sessions with a known rate and consistent token breakdown. The estimate can differ from billing because of model changes, context length, cache writes, service tiers and tools.
+
 ## Privacy
 
-Keep boards, captures and runs outside version control. Anyone with local access to the listener can read visible board fields, including IDs, assignments, results, notes and attached media. Run directory paths and log contents stay local. For UUIDs, the server reads up to the last 4 MiB of matching rollout files under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and returns only cumulative token counts. Totals deduplicate session IDs across active and inactive work and show partial coverage when counts are missing.
+Keep boards, captures and runs outside version control. Anyone with local access to the listener can read visible board fields, including IDs, assignments, results, notes and attached media. Run directory paths and log contents stay local. For UUIDs, the server reads up to the last 4 MiB of matching rollout files under `$CODEX_HOME/sessions` (default `~/.codex/sessions`). Only the cumulative token total and estimated USD from that usage data appear in the browser.
 
 Default serving binds only to 127.0.0.1. Only when explicitly authorized, `serve --tailscale` also starts foreground Tailscale Serve on a user-owned MagicDNS device. The separate proxy listener checks the owner's Tailscale login. Local access remains available. Stop with Ctrl+C. Never use public Funnel for this board.

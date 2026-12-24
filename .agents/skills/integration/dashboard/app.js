@@ -9,6 +9,48 @@
     return node;
   };
   const list = (value) => Array.isArray(value) ? value : [];
+  const hasTokens = agent => Number.isSafeInteger(agent.tokens) && agent.tokens >= 0;
+  const hasCost = agent => Number.isFinite(agent.costUsd) && agent.costUsd >= 0;
+  function summarizeUsage(rows) {
+    const usage = new Map();
+    function record(id, agent) {
+      if (!usage.has(id)) usage.set(id, null);
+      if (!hasTokens(agent)) return;
+      let entry = usage.get(id);
+      if (!entry || agent.tokens > entry.tokens) {
+        entry = { tokens: agent.tokens, costs: new Set() };
+        usage.set(id, entry);
+      }
+      // Equally recent snapshots may disagree on the model. Never pick by row order.
+      if (entry.tokens === agent.tokens && hasCost(agent)) entry.costs.add(agent.costUsd);
+    }
+    for (const project of rows) {
+      record(project.thread?.toLowerCase() || project, project);
+      for (const agent of list(project.agents)) {
+        // Canonical agent paths are local to a parent. Thread UUIDs are global.
+        const id = agent.id.startsWith("/") ? project.id + ":" + agent.id : agent.id.toLowerCase();
+        record(id, agent);
+      }
+    }
+    let sum = 0, missing = 0, priced = 0, cost = 0;
+    for (const entry of usage.values()) {
+      if (!entry) {
+        missing++;
+        continue;
+      }
+      sum += entry.tokens;
+      if (entry.costs.size === 1) {
+        cost += entry.costs.values().next().value;
+        priced++;
+      }
+    }
+    return { sum, missing, known: usage.size - missing, cost: priced ? cost : null, partial: priced > 0 && priced < usage.size };
+  }
+  if (typeof document === "undefined" && typeof module !== "undefined" && module.exports) {
+    module.exports = { summarizeUsage };
+    return;
+  }
+
   const agentStates = ["running", "blocked", "failed", "pending", "unknown", "cancelled", "completed"];
   const states = new Set([...agentStates, "idle", "passed", "reused", "stale"]);
   const state = (value) => states.has(value) ? value : "pending";
@@ -222,29 +264,20 @@
     return info;
   }
   const tokenFormat = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-  const hasTokens = agent => Number.isSafeInteger(agent.tokens) && agent.tokens >= 0;
+  const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+  const costBasis = "Estimated API cost at Standard short-context rates for displayed models";
+  function costLabel(amount) {
+    if (amount == null) return "Cost —";
+    return amount > 0 && amount < .01 ? "<$0.01" : "≈" + usd.format(amount);
+  }
   function totalTokens(thread) {
-    const usage = new Map();
-    function record(id, agent) {
-      if (!usage.has(id)) usage.set(id, null);
-      if (hasTokens(agent)) usage.set(id, Math.max(usage.get(id) ?? 0, agent.tokens));
-    }
-    for (const project of thread ? [thread] : projects) {
-      record(project.thread?.toLowerCase() || project, project);
-      for (const agent of list(project.agents)) {
-        // Canonical agent paths are local to a parent. Thread UUIDs are global.
-        const id = agent.id.startsWith("/") ? project.id + ":" + agent.id : agent.id.toLowerCase();
-        record(id, agent);
-      }
-    }
-    const known = [...usage.values()].filter(value => value !== null);
-    const sum = known.reduce((total, value) => total + value, 0);
-    const missing = usage.size - known.length;
-    const amount = known.length || !missing ? tokenFormat.format(sum) : "—";
-    const label = el("small", thread ? "thread-total" : "", amount + " tokens" + (missing ? " (partial)" : " total"));
+    const { sum, missing, known, cost, partial } = summarizeUsage(thread ? [thread] : projects);
+    const costText = costLabel(cost) + (partial ? " (partial)" : "");
+    const amount = known || !missing ? tokenFormat.format(sum) : "—";
+    const label = el("small", thread ? "thread-total" : "", amount + " tokens" + (missing ? " (partial)" : " total") + " · " + costText);
     const scope = thread ? "for this thread and all its subagents" : "across active and inactive agents";
     label.title = sum.toLocaleString() + " lifetime tokens " + scope +
-      (missing ? " · " + missing + " unavailable" : "");
+      (missing ? " · " + missing + " unavailable" : "") + " · " + costBasis + " " + costText;
     label.setAttribute("aria-label", label.title);
     return label;
   }
@@ -252,7 +285,10 @@
     const row = el("div", "active-row");
     const known = hasTokens(agent);
     const tokens = el("span", "agent-tokens", known ? tokenFormat.format(agent.tokens) : "—");
-    tokens.title = known ? agent.tokens.toLocaleString() + " lifetime tokens" : "Token count unavailable";
+    const cost = costLabel(known && hasCost(agent) ? agent.costUsd : null);
+    tokens.append(el("small", "", cost));
+    tokens.title = (known ? agent.tokens.toLocaleString() + " lifetime tokens" : "Token count unavailable") +
+      " · " + costBasis + " " + cost;
     tokens.setAttribute("aria-label", tokens.title);
     row.append(el("span", "active-task", agent.task), modelInfo(agent), tokens);
     const running = status === "running";
@@ -318,7 +354,7 @@
     const toggle = agentSwitch("overview", "Overview", () => {
       section.lastElementChild.replaceWith(overviewAgentList().tasks);
     });
-    section.append(heading, toggle, tasks);
+    section.append(heading, el("div", "cost-note", "API estimates · Standard short-context rates · Current models"), toggle, tasks);
     return section;
   }
   function overview() {

@@ -275,9 +275,33 @@ def session_path(session_id):
         return found
 
 
+# Standard short-context USD per million input, cached input and output tokens.
+# https://developers.openai.com/api/docs/pricing.md (2026-12-23)
+RATES = {
+    "gpt-6.3-astra": (8, .4, 40), "gpt-6.2-astra": (8, .4, 40), "gpt-6-astra": (10, 1, 50),
+    "gpt-6.2-sol": (2, .1, 10), "gpt-6.1-sol": (2, .1, 10), "gpt-6-sol": (2, .2, 10),
+    "gpt-6.1-terra": (1, .05, 5), "gpt-6-luna": (.1, .01, .5),
+    "gpt-5.6-sol": (5, .5, 30), "gpt-5.6-terra": (2, .2, 12), "gpt-5.6-luna": (.2, .02, 1.2),
+    "gpt-5.5": (5, .5, 30), "gpt-5.4": (2.5, .25, 15), "gpt-5.4-mini": (.75, .075, 4.5),
+}
+
+
+def estimate_cost(usage, model):
+    if not isinstance(model, str) or not isinstance(usage, dict):
+        return None
+    rates = RATES.get(model.strip().lower())
+    inputs, cached, outputs, total = (usage.get(k) for k in (
+        "input_tokens", "cached_input_tokens", "output_tokens", "total_tokens"))
+    if (not rates or not all(type(n) is int and 0 <= n < 2**53 for n in (inputs, cached, outputs, total))
+            or cached > inputs or inputs + outputs != total):
+        return None
+    # Reasoning is already part of output. Round only after summing in the UI.
+    return ((inputs - cached) * rates[0] + cached * rates[1] + outputs * rates[2]) / 1_000_000
+
+
 @lru_cache(maxsize=512)
 def session_tokens(path, size, modified):
-    """Read a bounded tail and return only the latest valid cumulative total."""
+    """Read a bounded tail and return the latest cumulative usage."""
     try:
         with path.open("rb") as stream:
             offset = max(0, size - 4 * 1024 * 1024)
@@ -291,9 +315,10 @@ def session_tokens(path, size, modified):
                 payload = event.get("payload", {})
                 if event.get("type") != "event_msg" or payload.get("type") != "token_count":
                     continue
-                total = payload["info"]["total_token_usage"]["total_tokens"]
+                usage = payload["info"]["total_token_usage"]
+                total = usage["total_tokens"]
                 if type(total) is int and total >= 0:
-                    return total
+                    return usage
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
     except OSError:
@@ -305,13 +330,17 @@ def add_live_tokens(target, session_id):
     if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
         return  # Keep explicitly supplied sample values for non-session IDs.
     target.pop("tokens", None)
+    target.pop("costUsd", None)
     try:
         path = session_path(session_id)
         if path is not None:
             stat = path.stat()
-            total = session_tokens(path, stat.st_size, stat.st_mtime_ns)
-            if total is not None:
-                target["tokens"] = total
+            usage = session_tokens(path, stat.st_size, stat.st_mtime_ns)
+            if usage is not None:
+                target["tokens"] = usage["total_tokens"]
+                cost = estimate_cost(usage, target.get("model"))
+                if cost is not None:
+                    target["costUsd"] = cost
     except OSError:
         pass
 

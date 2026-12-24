@@ -372,6 +372,9 @@ h3 { font-size: clamp(17px, 1.38vw, 20px); font-weight: 700; letter-spacing: -.0
 .active-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 175px) 58px; align-items: center; gap: 6px; padding: 6px 14px; font-size: 13px; line-height: 17px; overflow-wrap: anywhere; }
 .active-agents .agent-list > li > .active-row { background: var(--panel-raised); }
 .agent-tokens { text-align: right; font-variant-numeric: tabular-nums; }
+.agent-tokens small { display: block; color: var(--muted); font-size: 11px; }
+.cost-note { color: var(--muted); font-size: 12px; padding: 0 12px 5px; }
+.active-agents summary small { text-align: right; overflow-wrap: anywhere; }
 .thread-total { display: inline-block; margin-left: 6px; font-size: 12px; color: #a9c7ff; font-variant-numeric: tabular-nums; }
 .active-agents ul ul li { position: relative; padding-left: 24px; color: var(--muted); }
 .active-agents ul ul li::before { content: ""; position: absolute; top: 0; bottom: 0; left: 19px; border-left: 1px solid var(--line); }

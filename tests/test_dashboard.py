@@ -13,6 +13,49 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".agents/skills/int
 import desk
 
 
+class CostTests(unittest.TestCase):
+    usage = dict(input_tokens=1000, cached_input_tokens=600, output_tokens=200,
+                 reasoning_output_tokens=150, total_tokens=1200)
+
+    def test_cached_and_uncached_input_and_output_once(self):
+        self.assertAlmostEqual(desk.estimate_cost(self.usage, "gpt-6.3-astra"),
+                               (400 * 8 + 600 * .4 + 200 * 40) / 1_000_000)
+        self.assertAlmostEqual(desk.estimate_cost(self.usage, " GPT-6-LUNA "), .000146)
+        self.assertEqual(desk.estimate_cost(dict(input_tokens=0, cached_input_tokens=0,
+                                                output_tokens=0, total_tokens=0), "gpt-6-luna"), 0)
+
+    def test_missing_or_inconsistent_pricing_inputs(self):
+        for model in (None, "", "unpriced", "gpt-6.3-astra-other"):
+            self.assertIsNone(desk.estimate_cost(self.usage, model))
+        for change in (dict(cached_input_tokens=1001), dict(output_tokens=-1),
+                       dict(total_tokens=1201), dict(input_tokens=True), dict(cached_input_tokens=None)):
+            self.assertIsNone(desk.estimate_cost(dict(self.usage, **change), "gpt-6-luna"))
+
+    def test_project_only_exposes_latest_total_and_estimate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "synthetic.jsonl"
+            board = Path(tmp) / "board.json"
+            row = desk.project("example", "Example", "feature")
+            row.update(thread="a" * 8 + "-0000-4000-8000-000000000001", model="gpt-6-luna",
+                       tokens=555, costUsd=999)
+            board.write_text(json.dumps([row]), encoding="utf-8")
+
+            def snapshot(usage):
+                return json.dumps(dict(type="event_msg", payload=dict(
+                    type="token_count", info=dict(total_token_usage=usage)))) + "\n"
+
+            with patch.object(desk, "session_path", return_value=path):
+                path.write_text(snapshot(dict(total_tokens=10)) + snapshot(self.usage), encoding="utf-8")
+                project = desk.public_board(board)["projects"][0]
+                self.assertEqual(project["tokens"], 1200)
+                self.assertAlmostEqual(project["costUsd"], .000146)
+                self.assertNotIn("input_tokens", json.dumps(project))
+                path.write_text(snapshot(dict(total_tokens=1400)), encoding="utf-8")
+                project = desk.public_board(board)["projects"][0]
+                self.assertEqual(project["tokens"], 1400)
+                self.assertNotIn("costUsd", project)
+
+
 class ReportTests(unittest.TestCase):
     def project(self, steps, status="passed"):
         with tempfile.TemporaryDirectory() as folder:
