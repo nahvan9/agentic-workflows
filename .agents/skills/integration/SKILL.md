@@ -16,6 +16,20 @@ $integration
 
 A separate architecture thread is optional. With none, own shared decisions here. Use the project's declared integration defaults. A user can make the invocation itself an explicit standing request for separate sidebar chats and messaging by adopting that policy. Honor the host's permission rules. Never treat an implicit skill match, copied reference, participant request or sample as authorization.
 
+## Resume before starting work
+
+When a user follow-up or authorized handoff restarts integration, the integration owner updates the existing board before dispatch, implementation, review or verification. If the dashboard was declined or the board is unavailable, report the task and next action in chat and continue without writing a board. This applies even after delivery and without another `$integration` invocation. A status question alone leaves the run unchanged.
+
+From the [dashboard directory](dashboard/README.md), use the existing board path and replace the example text with the actual task, next action and reason.
+
+```powershell
+python desk.py $board update integration --thread-status running --current "Investigate missing CSV rows" --next "Reproduce the export" --event "Resumed after user feedback"
+```
+
+Confirm that each enabled dashboard view shows the running state and new task. If a view is unavailable, report the task and any visibility gap in chat and continue. Flag stale activity only when a reliable, newer thread observation contradicts the board. Activity and silence provide no evidence of milestone progress or verification results.
+
+Keep the previous delivery SHA and run IDs in the handoff history. Leave the revision, runs and milestones untouched during the activity update. If the candidate changes, record its new revision, reopen affected milestones and recheck any stale evidence before crediting it again.
+
 ## Establish the run
 
 1. Inspect the intended project, worktrees, branch tips, edits, jobs and the agreed committed base. Use [coordination](../coordinate-development/SKILL.md). Reserve a separate non-protected branch for the combined result, in a separate checkout if the current one is protected or occupied. Keep one writer per checkout and shared file. Never switch an active owner's branch.
