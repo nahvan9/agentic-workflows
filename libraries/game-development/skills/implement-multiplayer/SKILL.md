@@ -19,4 +19,6 @@ Record who requests the action, when it is permitted, what changes on acceptance
 
 Exercise host, guest, borrowed control, and full party cases. Test duplicate commands, stale commands after restart, contested ownership, permitted simultaneous interactions, and malformed snapshots.
 
+For a required briefing, deliver the first guest snapshot after the transition has finished. The guest should still see the pending briefing once. Repeat the snapshot during the reveal and while acknowledgement is in flight. Verify it neither restarts the animation nor reopens a dismissed briefing. Verify that movement or interaction input bundled with an acknowledgement cannot trigger gameplay during the briefing. Reject mixed commands if the protocol requires separate messages. Check that acknowledgements from a previous round cannot dismiss a new prompt.
+
 Round-trip active and parked holds. Confirm rejected actions preserve the simulation and roster. Report local simulation tests, managed loopback, remote connectivity, and platform invitation support as separate evidence.

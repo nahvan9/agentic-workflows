@@ -19,4 +19,6 @@ Identify the current screen, gameplay phase, player role, input device, initial 
 
 Check entry, briefing, pause, settings, restart, results, and re-entry through actual input. Verify role restrictions and whether pausing affects other players. Include long names, overlapping hints, different aspect ratios, and the smallest supported window sizes.
 
+For a reveal that requires fresh confirmation, hold the opening control through the entire animation. Wait for the screen to become interactive, then release and press again. Check that the held input cannot skip the reveal, the new press advances exactly once and the same press cannot trigger gameplay underneath. Repeat with each supported input method.
+
 Compare the changed screen with another consumer of the shared components. Confirm stale labels, callbacks, and focus do not survive navigation.
