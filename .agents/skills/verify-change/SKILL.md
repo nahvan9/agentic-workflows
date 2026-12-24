@@ -15,6 +15,10 @@ Read the target project's instructions, CI configuration and scripts. Confirm co
 | Feature or shared contract | Exercise the changed behavior, regressions, reference consumers and supported compatibility paths. Check that intended tests actually ran. |
 | Combined candidate | Run the project's required combined checks against the clean exact candidate and verify any deliverable and its identity. |
 
+## Verify packaged deliverables
+
+When a build replaces a known-good download, stage it under a unique temporary name. Reject incompatible build options early. Inspect the finished archive against the intended distribution profile. Check required runtime files and notices, and exclude secrets, prior test data and files reserved for other profiles. Verify that a failed package leaves the previous download intact. Replace it only after validation and authorization, using an atomic replacement where supported.
+
 ## Reduce verification cost
 
 - Plan once for the stable batch. Include all unverified changes, deletions, both sides of renames and affected consumers. Broaden automatic selections that miss behavioral risk. Use focused regressions during development. Go directly to a required combined run when it covers the lower tiers. Preserve mandatory earlier checks.
