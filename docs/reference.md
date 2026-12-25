@@ -9,6 +9,7 @@ Use the [bootstrap launcher](../.agents/skills/bootstrap-project/SKILL.md) to se
 | Skill | When to use it |
 | --- | --- |
 | [$coordinate-development](../.agents/skills/coordinate-development/SKILL.md) | Split work and assign ownership of shared changes |
+| [$offloading-tasks](../.agents/skills/offloading-tasks/SKILL.md) | Dispatch authorized work to another device and verify the returned evidence |
 | [$integration](../.agents/skills/integration/SKILL.md) | Coordinate feature threads and verify a combined candidate |
 | [$handoff](../.agents/skills/handoff/SKILL.md) | Resume, transfer work or route a defect |
 | [$code-reviewer](../.agents/skills/code-reviewer/SKILL.md) | Review a specific change independently |

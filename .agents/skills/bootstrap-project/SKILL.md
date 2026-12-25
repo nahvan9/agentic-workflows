@@ -27,7 +27,7 @@ For project setup, start with `software` for an app, service, website, CLI or ge
 
 Read the relevant library indexes. Add capabilities with one `--include` per skill. Examples include `design-puzzle` and `rehearse-puzzle` for a puzzle, `implement-multiplayer` for network play, `implement-hud` for menus, `implement-audio` for sound, `build-environment` for level layout, `create-fixture` and `tune-physics` for physical interactions, `storyboard-transition` for cinematics and `integrate-stage` for progression. Respect exclusions and avoid speculative future features.
 
-Include `integration` for users who want parallel feature chats or combined-candidate orchestration. Installing it does not authorize outreach or launch the dashboard. Do not copy this bootstrap skill into the target. If the library lacks a specialist, use relevant core skills and state the gap.
+Include `offloading-tasks` for projects that dispatch work to other devices. Keep device preferences in the target project and confirm authorization separately. Include `integration` for users who want parallel feature chats or combined-candidate orchestration. Installing it does not authorize outreach or launch the dashboard. Do not copy this bootstrap skill into the target. If the library lacks a specialist, use relevant core skills and state the gap.
 
 ## Preview and apply
 

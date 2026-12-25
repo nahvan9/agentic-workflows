@@ -17,6 +17,7 @@ Engineering procedures belong in persistent project guidance.
 | Implement | Implement the agreed migration. |
 | Review | Review this branch for regressions. |
 | Verify | Verify the candidate and report remaining gaps. |
+| Assess remote capacity | $offloading-tasks Check whether the approved build host can run these tests at this commit. Report feasibility only. Do not contact a worker or start a run. |
 | Integrate | Combine these completed branches into a candidate. |
 | Release | Prepare the approved candidate for distribution. |
 
