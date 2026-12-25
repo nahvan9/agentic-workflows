@@ -17,7 +17,8 @@ Apply the relevant installed skills. Assign one owner per coherent outcome and o
 
 ## Change and delivery checks
 
-- Define observable success criteria. Add or update regression tests and run focused checks during implementation. Maintain affected documentation, examples, sources and credits. Follow project requirements for earlier checks.
+- Define observable success criteria. Run the closest existing regression checks during implementation. Extend coverage for gaps and justify each added case by its distinct failure. Maintain affected documentation, examples, sources and credits. Follow project requirements for earlier checks.
+- Run applicable lint and formatting checks against staged contents before review. Recheck affected inputs after restaging.
 - Before every commit, including merges and amendments, obtain independent approval of the exact staged tree and intended parents. Resolve blockers and repeat review after drift. Commit only coherent, authorized changes using Conventional Commits. Exclude private data and unrelated edits.
 - **Verification** — Run the required checks on the stable batch before delivery or push. Record revision, commands, results and gaps. Run the full suite per commit only when required.
 - Choose the least costly coverage that satisfies every mandatory check. Match results to exact expected cases. Reuse evidence only when policy allows and inputs match. Invalidate it after relevant changes or later overlapping failures.

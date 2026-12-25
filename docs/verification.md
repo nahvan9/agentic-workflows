@@ -22,6 +22,12 @@ Start with a list of required behaviors and technical checks. Save time by avoid
 3. Before launching expensive work, record each required step, its reason, inputs and expected evidence. Mark it **run**, **reuse** with original ID or **blocked** with reason. Recheck the plan at launch. Compare actual results with the plan at handoff.
 4. Go directly to the required combined check on a stable candidate when it already includes lower tiers. A combined feature set still needs evidence for its interactions. Preserve any mandatory fresh CI or release runs.
 
+## Keep tests focused
+
+Check which failure each new case detects. For example, if three screens use the same export dialog, cover escaping and column order in the shared exporter. Verify each distinct screen binding supplies the intended selection. Add a combination of screen, format and platform only where their interaction matters or coverage is required.
+
+Review fresh timings by platform and by the unit the runner schedules. Look for repeated setup, new tests without estimates and groups finishing late. Separate queue wait from execution and check machine load before blaming a test. Use timing outliers to guide investigation. Refresh estimates from complete, comparable passing runs and verify the new assignments against discovery.
+
 ## Reuse evidence conservatively
 
 A warm build cache speeds up execution. A prior test result replaces execution only under an explicit evidence policy. Treat each suite or independently verifiable step separately.
@@ -33,9 +39,17 @@ A warm build cache speeds up execution. A prior test result replaces execution o
 
 **Example.** A full UI suite passed, then a focused test for cancelling a dialog failed on the same inputs. The earlier UI pass can no longer satisfy that suite. Independent parser evidence can remain eligible. After the fix, check the regression and complete the still-required UI coverage. A single green rerun of the focused test cannot establish a full pass.
 
+### Resume a failed run
+
+Use checkpoints only if the runner independently validates completed batches. Let active workers finish safely and check cleanup and input stability. Keep the failed run failed. Verify each eligible batch against its original inventory, results, logs and required artifacts. Preserve its original ID and expiry through retries. Reject affected checkpoints if combined validation failed or a newer failure superseded them. Rerun the suite if the affected scope is unclear.
+
+For example, a later packaging failure may leave independent parser tests usable. A combined inventory mismatch calls the partition results into question. After filling gaps, repeat the combined coverage and artifact checks. A resumed pass cannot supply a fresh benchmark or satisfy a mandatory fresh run.
+
 ## Parallelize without losing tests
 
 Keep each checkout stable with a single coordinator. Give workers separate writable directories, profiles, ports, databases and output paths as applicable. Share immutable builds only across compatible consumers. Reserve exclusive devices or graphics checks. Release owned leases even on failure and preserve evidence first.
+
+Coordinate scarce devices across all checkouts sharing a host. Queue work fairly, honor exclusive phases and admit extra workers only within measured capacity. Account for jobs outside the queue. When pausing new launches, let active work finish safely. Keep each run and its recovery evidence together. Independent reports from different hosts cannot establish a combined pass unless the runner validates that arrangement.
 
 Use fresh discovery to define the required cases per platform. A schedule assigns work and must never decide which tests exist. Keep related and parameterized cases together where setup or state requires it. Assign new cases deterministically. Check each worker against its intended partition and reconcile the combined results by full case ID, platform and configuration. Require one passing result per expected case for that attempt. Flag empty discovery, inconsistent inventories, missing, duplicate, unexpected, skipped or misassigned results. Keep retries separate.
 

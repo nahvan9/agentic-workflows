@@ -18,6 +18,12 @@ Inspect the changed paths and behavior, comparison base, target and project test
 
 A focused filter establishes only that selection. Check each intended case was discovered, eligible and executed. Validate test discovery independently for Editor and player, including parameterized cases. Use broader coverage for uncertain scope, shared systems and behavior inside presentation files. Verify the clean combined candidate through the project's distribution checks. Keep only matching artifacts and checksums in delivery.
 
+## Make live checks repeatable
+
+Check the scope of player-only categories, including every partial definition of a fixture. Keep pure checks out of expensive player fixtures. If the runner schedules whole methods, split independent expensive routes into separate methods and confirm each route still runs once.
+
+Start from a reachable pose outside colliders and assert the setup separately. Observe the state immediately before and after a handoff. Time from the triggering event, wait for a bounded observable milestone and report the last state on timeout. Keep capture work outside input deadlines. Explain tolerances in physical or timing units and keep deterministic checks exact.
+
 ## Protect desktop and evidence
 
 Prefer headless tests. During uninterrupted use run one light headless operation across worktrees and defer heavy or rendered work. Hidden graphics windows can still consume GPU and affect focus. Keep real input, display, system volume and saved preferences untouched. Test cursor intent and focus transitions with virtual input. Reserve actual pointer and display behavior for human checks. Keep all test output inaudible from startup to exit. Capture privately or stay muted and report the gap.

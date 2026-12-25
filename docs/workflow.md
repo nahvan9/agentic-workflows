@@ -22,11 +22,11 @@ Use a separate architecture thread or worktree when ongoing shared development w
 
 ## 2. Implement and test the behavior
 
-Translate each acceptance criterion into a scenario with inputs, expected behavior and evidence. Establish a baseline. For a bug, reproduce the failure and add a regression test that fails for the expected reason when practicable. For a feature, cover the normal path, relevant boundaries and failure recovery. Include existing consumers when changing a contract.
+Translate each acceptance criterion into a scenario with inputs, expected behavior and evidence. Establish a baseline. For a bug, reproduce the failure with the nearest existing check when possible. Extend it or add a case if coverage is missing. Confirm it fails for the expected reason before the fix when practicable. For a feature, cover the normal path, relevant boundaries and failure recovery. Include existing consumers when changing a contract.
 
 Make the smallest coherent change. Update affected docs, examples and tests together. Run focused checks while iterating. Inspect what actually ran, including filters, skipped cases and assertions. If automation cannot observe the outcome, record a repeatable manual check and its limits. Keep unmet requirements visible.
 
-Run any required pre-commit checks now. A project may require a full suite here. Otherwise reserve expensive combined checks for the stable batch. If the request ends at an unstaged patch, report the working state and evidence here.
+Plan required pre-commit checks around their inputs. Run staged checks after preparing the candidate in step 3. A project may require a full suite here. Otherwise reserve expensive combined checks for the stable batch. If the request ends at an unstaged patch, report the working state and evidence here.
 
 ## 3. Review every proposed commit
 
