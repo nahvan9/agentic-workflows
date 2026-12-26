@@ -43,7 +43,7 @@ Check the combined overview, each owner view and the original evidence links or 
 
 The server checks the board on each poll and refreshes local observations on the first poll after ten seconds or sooner when the board changes. Use **Refresh dashboard** to reread metric sources. The sync clock records successful metric collection. More recent observations can update the displayed activity, model and effort without changing the saved board. Explicit blocked, failed and completed thread outcomes remain in place.
 
-The overview chart shows cumulative token increases since integration began, split by the model observed at each sample. Hover over a time to inspect it and move the mouse away to resume live readings. The chart excludes tracked rows and counts each participating UUID once, using its earliest participating board start. For older boards the start is estimated from the available events. Missing sessions make the chart partial. Lifetime totals and their cost estimates use a different time window and model attribution.
+The overview chart shows cumulative tokens and estimated USD since integration began. Each model bar shows its share, tokens and estimated cost through the selected sample. Hover over a time to inspect it and move the mouse away to resume live readings. The chart excludes tracked rows and counts each participating UUID once, using its earliest participating board start. For older boards the start is estimated from the available events. Missing sessions make the chart partial. Lifetime totals and their cost estimates use a different time window and model attribution.
 
 ## Optional verification
 
@@ -115,6 +115,8 @@ The desk compares these fields locally. It never follows paths from the report. 
 The agent tree, feature rows and overview show estimated lifetime USD beside tokens. The desk applies the displayed model's rates to the entire session, including earlier work under other models. The rate table in `desk.py` uses [OpenAI Standard short-context pricing](https://developers.openai.com/api/docs/pricing.md) checked on 2026-12-23. It runs locally without a billing API call. Refresh the table when rates or supported model IDs change.
 
 Uncached input is total input minus cached input. Price those two portions separately and count output once, including reasoning. Totals sum unrounded amounts once per session UUID, including inactive agents even when hidden. If rows disagree on cost for the same session and token count, the total counts those tokens once and omits the disputed cost. A dash means unavailable. A partial cost includes only sessions with a known rate and consistent token breakdown. The estimate can differ from billing because of model changes, context length, cache writes, service tiers and tools.
+
+The chart prices each increase in input, cached input and output counters at the recorded model’s rates. A counter reset, missing breakdown or unknown rate can leave an interval unpriced. Partial amounts include only priced tokens. The overall estimate also flags missing sessions. A dash means there is no available estimate. Hover, tap or use the arrow keys to compare earlier samples. Move the mouse away or choose **Follow latest** to resume live readings.
 
 ## Privacy
 

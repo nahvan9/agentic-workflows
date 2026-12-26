@@ -166,11 +166,12 @@
   trend.append(el("h3", "", "Cumulative tokens"));
   const inspection = el("div", "usage-inspection");
   const inspectionCount = el("strong");
+  const inspectionCost = el("span", "usage-total-cost");
   const inspectionDate = el("span");
   const followLatest = el("button", "usage-follow", "Follow latest");
   followLatest.type = "button";
   followLatest.hidden = true;
-  inspection.append(inspectionCount, inspectionDate, followLatest);
+  inspection.append(inspectionCount, inspectionCost, inspectionDate, followLatest);
   const chart = el("div", "usage-chart");
   const yAxis = el("div", "usage-y-axis");
   yAxis.setAttribute("aria-hidden", "true");
@@ -208,6 +209,7 @@
   breakdown.append(modelScopeNote, modelRows);
   usageCharts.append(trend, breakdown);
   usageBody.append(usagePeriod, usageNotice, usageCharts,
+    el("p", "usage-hint", "Estimated USD at Standard short-context rates for recorded models. Partial estimates include only priced tokens."),
     el("p", "usage-hint", "Distinct threads counted once. Tracked threads are excluded. Agent totals elsewhere are lifetime usage."));
   usagePanel.append(usageHeader, usageBody);
   usageHost.append(usagePanel);
@@ -220,6 +222,7 @@
   function prepareModels(data, samples) {
     const latest = new Map(Object.entries(data.models || {}).filter(([, n]) => Number.isFinite(n) && n >= 0));
     const history = new Map(Object.entries(data.modelPoints || {}));
+    const costs = new Map(Object.entries(data.modelCostPoints || {}));
     const rawLength = list(data.points).length;
     const complete = samples.length > 0 && history.size > 0 && [...latest.keys()].every(name => history.has(name))
       && [...history.values()].every(values => Array.isArray(values) && values.length === rawLength
@@ -228,7 +231,13 @@
     modelLines.replaceChildren();
     modelDots.replaceChildren();
     if (complete) {
-      for (const [name, values] of history) modelSeries.set(name, { values: samples.map(s => values[s.index]) });
+      for (const [name, values] of history) {
+        const prices = list(costs.get(name));
+        modelSeries.set(name, {
+          values: samples.map(s => values[s.index]),
+          costs: prices.length === rawLength ? samples.map(s => prices[s.index]) : []
+        });
+      }
     }
     const names = new Set([...latest.keys(), ...(complete ? history.keys() : [])]);
     modelEntries = [...names].map(name => ({
@@ -242,20 +251,21 @@
       row.style.setProperty("--model-color", modelColor(name));
       const label = el("div", "usage-model-label");
       const title = el("strong", "usage-model-name", name);
+      const cost = el("strong", "usage-model-cost");
       const value = el("div", "usage-model-value");
       const share = el("strong");
       const count = el("span");
-      value.append(share, count);
-      label.append(title, value);
+      value.append(count, share);
+      label.append(title, cost);
       const track = el("div", "usage-model-track");
       const fill = el("div", "usage-model-fill");
       track.append(fill);
-      row.append(label, track);
-      modelRowNodes.set(name, { share, count, fill });
+      row.append(label, value, track);
+      modelRowNodes.set(name, { share, count, cost, fill });
       return row;
     });
     modelRows.replaceChildren(...(rows.length ? rows : [el("p", "usage-hint", "No model breakdown available.")]));
-    updateModelShares(null);
+    if (!samples.length) updateModelShares(null);
   }
   function drawModels() {
     for (const [name, series] of modelSeries) {
@@ -272,13 +282,24 @@
   function updateModelShares(index) {
     const counts = modelEntries.map(({ name, latest }) => modelSeries.get(name)?.values[index] ?? latest);
     const total = counts.reduce((sum, n) => sum + n, 0);
+    let priced = 0, amount = 0;
     modelEntries.forEach(({ name }, i) => {
       const nodes = modelRowNodes.get(name);
       const share = total ? counts[i] / total : 0;
       nodes.share.textContent = percentFormat.format(share);
       nodes.count.textContent = numberFormat.format(counts[i]) + " tokens";
+      const [covered, cost] = list(modelSeries.get(name)?.costs[index]);
+      if (Number.isSafeInteger(covered) && covered > 0 && covered <= counts[i] && Number.isFinite(cost) && cost > 0) {
+        priced += covered;
+        amount += cost;
+        nodes.cost.textContent = costLabel(cost) + (covered < counts[i] ? " (partial)" : "");
+      } else {
+        nodes.cost.textContent = costLabel(null);
+      }
       nodes.fill.style.width = (100 * share) + "%";
     });
+    const partial = usageViews.get(usageGroup).partial || priced < usagePoints[index]?.[1];
+    inspectionCost.textContent = priced ? costLabel(amount) + (partial ? " (partial)" : "") : costLabel(null);
   }
   function inspectPoint(index, input) {
     if (!usagePoints.length) return;
@@ -302,7 +323,8 @@
     plot.setAttribute("aria-valuemin", "0");
     plot.setAttribute("aria-valuemax", String(usagePoints.length - 1));
     plot.setAttribute("aria-valuenow", String(index));
-    plot.setAttribute("aria-valuetext", numberFormat.format(point[1]) + " tokens at " + localTime(point[0]));
+    plot.setAttribute("aria-valuetext", inspectionCount.textContent + " at " + localTime(point[0])
+      + ", " + (inspectionCost.textContent === "Cost —" ? "cost unavailable" : "estimated cost " + inspectionCost.textContent));
   }
   function nearestPoint(time) {
     let low = 0, high = usagePoints.length - 1;

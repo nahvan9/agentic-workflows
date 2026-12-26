@@ -322,15 +322,26 @@ RATES = {
 }
 
 
-def estimate_cost(usage, model):
-    if not isinstance(model, str) or not isinstance(usage, dict):
+SPLIT_KEYS = ("input_tokens", "cached_input_tokens", "output_tokens")
+
+
+def token_split(usage):
+    if not isinstance(usage, dict):
         return None
-    rates = RATES.get(model.strip().lower())
-    inputs, cached, outputs, total = (usage.get(k) for k in (
-        "input_tokens", "cached_input_tokens", "output_tokens", "total_tokens"))
-    if (not rates or not all(type(n) is int and 0 <= n < 2**53 for n in (inputs, cached, outputs, total))
+    inputs, cached, outputs = (usage.get(key) for key in SPLIT_KEYS)
+    total = usage.get("total_tokens")
+    if (not all(type(n) is int and 0 <= n < 2**53 for n in (inputs, cached, outputs, total))
             or cached > inputs or inputs + outputs != total):
         return None
+    return inputs, cached, outputs
+
+
+def estimate_cost(usage, model):
+    rates = RATES.get(model.strip().lower()) if isinstance(model, str) else None
+    split = token_split(usage)
+    if not rates or split is None:
+        return None
+    inputs, cached, outputs = split
     # Reasoning is already part of output. Round only after summing in the UI.
     return ((inputs - cached) * rates[0] + cached * rates[1] + outputs * rates[2]) / 1_000_000
 
@@ -632,11 +643,32 @@ class TokenHistory:
 
     def __init__(self):
         self.offset = self.total = 0
+        self.split = (0, 0, 0)
         self.identity = None
         self.model = "Unknown"
         self.starts = []
         self.samples = []
         self.partial = False
+
+    def add_usage(self, at, usage):
+        total = usage["total_tokens"]
+        if type(total) is not int or total < self.total or at is None:
+            # Keep the token high-water mark, but never price across a reset or skipped sample.
+            self.partial = True
+            self.split = None
+            return
+        split = token_split(usage)
+        if total == self.total:
+            if split is not None:
+                self.split = split
+            return
+        delta = total - self.total
+        cost = None
+        if self.split is not None and split is not None:
+            changes = {key: new - old for key, new, old in zip(SPLIT_KEYS, split, self.split)}
+            cost = estimate_cost(dict(changes, total_tokens=delta), self.model)
+        self.samples.append((at, delta, self.model, cost))
+        self.total, self.split = total, split
 
     def update(self, path):
         with path.open("rb") as stream:
@@ -672,16 +704,10 @@ class TokenHistory:
                         info = payload.get("info")
                         if not info:
                             continue
-                        total = info["total_token_usage"]["total_tokens"]
-                        at = milliseconds(event.get("timestamp"))
-                        if type(total) is not int or total < self.total or at is None:
-                            self.partial = True
-                            continue
-                        if total > self.total:
-                            self.samples.append((at, total - self.total, self.model))
-                            self.total = total
+                        self.add_usage(milliseconds(event.get("timestamp")), info["total_token_usage"])
                 except (ValueError, KeyError, TypeError, AttributeError):
                     self.partial = True
+                    self.split = None
 
 
 def integration_start(owner, history):
@@ -721,19 +747,23 @@ def usage_view(group, members, histories, end):
     for uid, since in sessions.items():
         history = histories[uid]
         partial |= history.partial
-        for at, delta, model in history.samples:
+        for sample in history.samples:
+            at, _, model, _ = sample
             if since <= at <= end:
                 bucket = min(end, start + ((at - start) // width + 1) * width)
-                increments = buckets.setdefault(bucket, {})
-                increments[model] = increments.get(model, 0) + delta
+                buckets.setdefault(bucket, []).append(sample)
                 models.setdefault(model, 0)
     points = []
     model_points = {model: [] for model in models}
+    model_cost_points = {model: [] for model in models}
+    priced, costs = Counter(), Counter()
 
     def record(at):
         points.append([at, sum(models.values())])
         for model, count in models.items():
             model_points[model].append(count)
+            # Keep coverage with each subtotal so earlier samples can still be fully priced.
+            model_cost_points[model].append([priced[model], costs.get(model)])
 
     if sessions:
         record(start)
@@ -741,14 +771,17 @@ def usage_view(group, members, histories, end):
             # Preserve flat periods without interpolating usage throughout an idle gap.
             if at - points[-1][0] > width:
                 record(at - width)
-            for model, delta in increments.items():
+            for _, delta, model, cost in increments:
                 models[model] += delta
+                if cost is not None:
+                    priced[model] += delta
+                    costs[model] += cost
             record(at)
         if end > points[-1][0]:
             record(end)
     estimated = any(milliseconds(p.get("startedAt")) is None for _, rows in members for p in rows if p.get("owner") or p["id"] == "integration")
     return dict(group=group, start=start, end=end, points=points, models=models, modelPoints=model_points, missing=len(missing),
-                partial=bool(missing or partial), estimatedStart=estimated)
+                modelCostPoints=model_cost_points, partial=bool(missing or partial), estimatedStart=estimated)
 
 
 class Usage:

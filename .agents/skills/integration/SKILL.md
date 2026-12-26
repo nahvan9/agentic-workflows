@@ -60,7 +60,7 @@ Recognize `Title (thread: <id>)` and `Title (thread: <id>) → Name (agent: <id>
 
 ## Monitor and combine
 
-Record exact observed model IDs for threads and agents. The dashboard's [lifetime USD estimates](dashboard/README.md#estimated-api-cost) apply each displayed model's current Standard short-context rate to the whole session. Report missing or partial estimates as such. Never infer actual charges from the board.
+Record exact observed model IDs for threads and agents. The dashboard's [lifetime USD estimates](dashboard/README.md#estimated-api-cost) apply each displayed model's current Standard short-context rate to the whole session. For usage since integration began, select the requested time on the chart. Its model bars and overall USD estimate use the model recorded for each increment. Report partial estimates as subtotals of priced usage and leave unavailable costs unknown. Never infer actual charges from the board.
 
 - Use `wait_threads` and read new replies before following up. A timeout or silence establishes no result. Honor direct user changes in participant chats. On each bounded coordination pass refresh the dashboard from observed activity. Follow [reporting instructions](references/reporting.md) for snapshots, evidence and media.
 - Route shared design issues to architecture, feature defects to the responsible owner and material product choices to the user. Assign a single authorized writer for a shared change. Distribute the reviewed revision and migration steps. Continue unrelated work.

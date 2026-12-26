@@ -126,26 +126,30 @@ class CombinedDashboardTests(unittest.TestCase):
 
 
 class TokenHistoryTests(unittest.TestCase):
-    def test_model_deltas_and_partial_records_keep_series_aligned(self):
+    @staticmethod
+    def record(second, kind, **values):
+        event = dict(timestamp=f"2026-01-01T00:00:{second:02d}Z", type="event_msg",
+                     payload=dict(type=kind, **values))
+        if kind == "turn_context":
+            event["type"] = kind
+        return json.dumps(event) + "\n"
+
+    def tokens(self, second, total, inputs=None, cached=None):
+        usage = dict(total_tokens=total)
+        if inputs is not None:
+            usage.update(input_tokens=inputs, cached_input_tokens=cached, output_tokens=total - inputs)
+        return self.record(second, "token_count", info=dict(total_token_usage=usage))
+
+    def test_integration_deltas_use_recorded_models_and_resume_partial_lines(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "usage.jsonl"
-
-            def record(second, kind, **values):
-                event = dict(timestamp=f"2026-01-01T00:00:{second:02d}Z", type="event_msg",
-                             payload=dict(type=kind, **values))
-                if kind == "turn_context":
-                    event["type"] = kind
-                return json.dumps(event) + "\n"
-
-            def tokens(second, total):
-                return record(second, "token_count", info=dict(total_token_usage=dict(total_tokens=total)))
-
-            path.write_text(tokens(1, 100) + record(2, "task_started")
-                            + record(3, "turn_context", model="model-a", effort="low")
-                            + tokens(4, 120) + tokens(5, 120)
-                            + record(6, "turn_context", model="model-a", effort="high")
-                            + tokens(7, 150) + record(8, "turn_context", model="model-b")
-                            + tokens(9, 160).rstrip(), encoding="utf-8")
+            path.write_text(self.tokens(1, 100, 80, 40) + self.record(2, "task_started")
+                            + self.record(3, "turn_context", model="gpt-6.2-sol", effort="low")
+                            + self.tokens(4, 120, 95, 50) + self.tokens(5, 120, 95, 50)
+                            + self.record(6, "turn_context", model="gpt-6.2-sol", effort="high")
+                            + self.tokens(7, 150, 115, 60)
+                            + self.record(8, "turn_context", model="gpt-6.3-astra")
+                            + self.tokens(9, 160, 120, 60).rstrip(), encoding="utf-8")
             history = desk.TokenHistory()
             history.update(path)
             self.assertEqual(history.total, 150)
@@ -156,31 +160,67 @@ class TokenHistoryTests(unittest.TestCase):
             start = desk.integration_start(owner, history)
             self.assertEqual(start, desk.milliseconds("2026-01-01T00:00:02Z"))
             result = desk.usage_view("", [(start, [owner])], {"owner": history}, start + 10000)
-            self.assertEqual(result["models"], {"model-a": 50, "model-b": 10})
+            self.assertEqual(result["models"], {"gpt-6.2-sol": 50, "gpt-6.3-astra": 10})
             self.assertEqual(result["points"][-1], [start + 10000, 60])
+            # The second model starts late. Both traces must stay aligned across idle gaps.
             series = result["modelPoints"]
-            self.assertEqual(series["model-a"], [0, 0, 20, 20, 50, 50, 50, 50])
-            self.assertEqual(series["model-b"], [0, 0, 0, 0, 0, 0, 10, 10])
-            self.assertEqual([sum(row) for row in zip(*series.values())],
-                             [point[1] for point in result["points"]])
+            self.assertEqual(series["gpt-6.2-sol"], [0, 0, 20, 20, 50, 50, 50, 50])
+            self.assertEqual(series["gpt-6.3-astra"], [0, 0, 0, 0, 0, 0, 10, 10])
+            self.assertEqual([sum(row) for row in zip(*series.values())], [p[1] for p in result["points"]])
+            costs = result["modelCostPoints"]
+            # Sol adds 5 uncached, 10 cached and 5 output, then 10 of each.
+            self.assertEqual(costs["gpt-6.2-sol"], [[0, None]] * 2 + [[20, .000061]] * 2 + [[50, .000182]] * 4)
+            self.assertEqual(costs["gpt-6.3-astra"], [[0, None]] * 6 + [[10, .00024]] * 2)
 
-    def test_shared_sessions_count_once_with_independent_owner_start_times(self):
+    def test_missing_and_invalid_splits_leave_only_fully_observed_intervals_priced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "usage.jsonl"
+            path.write_text(self.record(0, "turn_context", model="gpt-6.2-sol")
+                            + self.tokens(1, 10) + self.tokens(2, 20, 10, 0)
+                            + self.tokens(3, 30, 15, 0) + self.tokens(4, 40, 20, 21)
+                            + self.tokens(5, 50, 25, 0) + self.tokens(6, 60, 30, 0)
+                            + self.record(7, "turn_context", model="unlisted")
+                            + self.tokens(8, 70, 35, 0), encoding="utf-8")
+            history = desk.TokenHistory()
+            history.update(path)
+            start = desk.milliseconds("2026-01-01T00:00:01Z")
+            result = desk.usage_view("", [(start, [dict(id="feature", thread="owner")])],
+                                     {"owner": history}, start + 8000)
+            costs = result["modelCostPoints"]
+            self.assertEqual(costs["gpt-6.2-sol"][1:7], [[0, None]] * 2 + [[10, .00006]] * 3 + [[20, .00012]])
+            self.assertEqual(costs["unlisted"][-1], [0, None])
+            self.assertEqual(result["models"], {"gpt-6.2-sol": 60, "unlisted": 10})
+
+    def test_counter_reset_skips_pricing_across_the_previous_high_water_mark(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "usage.jsonl"
+            path.write_text(self.record(0, "turn_context", model="gpt-6.2-sol")
+                            + self.tokens(1, 100, 50, 0) + self.tokens(2, 10, 5, 0)
+                            + self.tokens(3, 110, 55, 0) + self.tokens(4, 120, 60, 0), encoding="utf-8")
+            history = desk.TokenHistory()
+            history.update(path)
+            self.assertTrue(history.partial)
+            self.assertEqual([(delta, cost) for _, delta, _, cost in history.samples[1:]],
+                             [(10, None), (10, .00006)])
+
+    def test_shared_sessions_are_counted_once_with_independent_start_times(self):
         first = "11111111-1111-4111-8111-111111111111"
         second = "22222222-2222-4222-8222-222222222222"
-        rows = [dict(group="a", id="a:integration", thread=first, owner=True,
-                     startedAt="2026-01-01T00:00:01Z"),
-                dict(group="b", id="b:integration", thread=second, owner=True,
-                     startedAt="2026-01-01T00:00:03Z", agents=[dict(id=first)]),
+        rows = [dict(group="a", id="a:integration", thread=first, owner=True, startedAt="2026-01-01T00:00:01Z"),
+                dict(group="b", id="b:integration", thread=second, owner=True, startedAt="2026-01-01T00:00:03Z",
+                     agents=[dict(id=first)]),
                 dict(group="a", id="a:extra", thread=second, mode="tracked")]
         history = desk.TokenHistory()
-        history.samples = [(desk.milliseconds("2026-01-01T00:00:02Z"), 10, "model"),
-                           (desk.milliseconds("2026-01-01T00:00:04Z"), 5, "model")]
+        history.samples = [(desk.milliseconds("2026-01-01T00:00:02Z"), 10, "model", .25),
+                           (desk.milliseconds("2026-01-01T00:00:04Z"), 5, "model", .125)]
         usage = desk.Usage()
         usage.histories[first] = history
         with patch.object(desk, "session_path", side_effect=lambda uid: uid if uid == first else None), \
                 patch.object(history, "update"):
             combined, a, b = usage.read(rows)["views"]
-        self.assertEqual([view["models"]["model"] for view in (combined, a, b)], [15, 15, 5])
+        self.assertEqual([v["models"]["model"] for v in (combined, a, b)], [15, 15, 5])
+        self.assertEqual([v["modelCostPoints"]["model"][-1] for v in (combined, a, b)],
+                         [[15, .375], [15, .375], [5, .125]])
         self.assertFalse(a["partial"])
         self.assertEqual(combined["missing"], 1)
         self.assertTrue(b["partial"])

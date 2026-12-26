@@ -541,6 +541,7 @@ h3 { font-size: clamp(17px, 1.38vw, 20px); font-weight: 700; letter-spacing: -.0
 .usage-inspection { display: flex; align-items: baseline; gap: 4px 9px; flex-wrap: wrap; margin: 0 0 7px; }
 .usage-inspection strong { color: var(--teal); font-size: clamp(18px, 1.6vw, 23px); }
 .usage-inspection span { color: var(--muted); font-size: 12px; }
+.usage-inspection .usage-total-cost { color: var(--text); font-size: 15px; font-weight: 600; }
 .usage-follow {
   padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel-raised); color: var(--text); font-size: 12px;
@@ -582,13 +583,16 @@ h3 { font-size: clamp(17px, 1.38vw, 20px); font-weight: 700; letter-spacing: -.0
 .usage-hint { margin-top: 8px; }
 .usage-model-note { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 .usage-models { display: grid; gap: 11px; }
-.usage-model-label { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 13px; }
+.usage-model-label, .usage-model-value {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; font-size: 13px;
+}
 .usage-model-name { position: relative; min-width: 0; padding-left: 14px; overflow-wrap: anywhere; }
 .usage-model-name::before {
   content: ""; position: absolute; left: 0; top: .4em; width: 8px; height: 8px;
   background: var(--model-color); border-radius: 50%;
 }
-.usage-model-value { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 6px; text-align: right; }
+.usage-model-cost { margin-left: auto; }
+.usage-model-value { margin-top: 2px; }
 .usage-model-value strong { color: var(--model-color); white-space: nowrap; }
 .usage-model-value span { color: var(--muted); white-space: nowrap; font-size: 12px; }
 .usage-model-track { height: 6px; margin-top: 4px; background: var(--track); border-radius: 999px; overflow: hidden; }
