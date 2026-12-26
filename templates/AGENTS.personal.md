@@ -43,8 +43,8 @@ Otherwise use these defaults.
 
 | Assignment | Model | Reasoning effort |
 | --- | --- | --- |
-| Implementation, analysis, planning and test authoring | gpt-6-luna | max |
-| Independent review | gpt-6-luna | max |
+| Implementation, analysis, planning and test authoring | gpt-6.2-sol | medium |
+| Independent review | gpt-6.2-sol | medium |
 | Running tests, builds, linters and other verification commands | gpt-6-luna | low |
 
 - Delegate substantial independent work when doing so improves

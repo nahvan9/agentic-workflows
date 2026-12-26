@@ -35,7 +35,7 @@ These are example overrides. Check availability before adopting them. Keep the c
 | Assignment | Model | Effort |
 | --- | --- | --- |
 | Newly created feature chat | gpt-6.3-astra | medium, high for complex work, xhigh for substantial cross-system uncertainty |
-| Scoped subagent, analysis or test authoring | gpt-6-luna | max |
+| Scoped implementation, analysis or test authoring | gpt-6.2-sol | medium |
 | Independent reviewer | gpt-6.3-astra | high |
 | Complex subagent | gpt-6.2-sol or gpt-6.3-astra | high or xhigh for Sol, medium or high for Astra |
 | Verification runner | gpt-6-luna | low |
