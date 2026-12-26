@@ -15,6 +15,10 @@ Use the existing simulation and contact conventions as the baseline. Identify th
 4. Sweep moving bodies and fixtures through their motion. Confirm that loose material yields and that genuine obstructions resist in the expected direction. Preserve sliding and retreat.
 5. Follow partial release and final release. Retain shape, position, velocity, and identity as the object falls, settles, and becomes available for pickup.
 
+## Check sleep and wake
+
+For objects that sleep, compare pickup during a drop with pickup after settling. Verify that resting objects remain selectable and that pickup or a support change wakes the affected objects. Lift a lower object in a pile while another actor stands nearby. Measure displacement at each contact on the first simulation tick and check the final pose. Repeat after the pile settles again. For flexible objects, check that a free end can still move.
+
 ## Diagnose and verify
 
 Record the shortest failing sequence, actor stance, grip, input direction, fixture pose, and first incorrect tick. Measure penetration, clearance, drift, or velocity. Compare authoritative state with displayed motion.

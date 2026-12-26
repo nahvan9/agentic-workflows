@@ -15,9 +15,13 @@ Record who requests the action, when it is permitted, what changes on acceptance
 4. Include persistent grips, movable fixtures, transient input where needed, and ownership transitions. Version incompatible wire changes on both ends and maintain explicit adapters for supported versions.
 5. Define admission windows and disconnect behavior. Clear transient input on departure, preserve permitted parked holds, and keep player identity associated with the correct actor during handoffs.
 
+When combining branches, compare message layouts and their meaning even if both branches chose the same protocol number. Give incompatible combined behavior a distinct version and check that both earlier builds are rejected unless explicitly supported.
+
 ## Verify across roles
 
 Exercise host, guest, borrowed control, and full party cases. Test duplicate commands, stale commands after restart, contested ownership, permitted simultaneous interactions, and malformed snapshots.
+
+Drop the snapshot containing a one-time result. Deliver a later snapshot after play has moved on and verify that the guest recovers the correct outcome without replaying its effects. Reject contradictory updates for the same result and clear it at the intended reset boundary.
 
 For a required briefing, deliver the first guest snapshot after the transition has finished. The guest should still see the pending briefing once. Repeat the snapshot during the reveal and while acknowledgement is in flight. Verify it neither restarts the animation nor reopens a dismissed briefing. Verify that movement or interaction input bundled with an acknowledgement cannot trigger gameplay during the briefing. Reject mixed commands if the protocol requires separate messages. Check that acknowledgements from a previous round cannot dismiss a new prompt.
 

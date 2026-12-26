@@ -9,6 +9,8 @@ Identify the reported symptom, affected interaction, and target platform. Inspec
 
 Separate process startup, scene entry, warmed gameplay, and return to the menu. State exactly when each timer starts and stops. Run multiple independent launches for cold measurements and repeat visits for warmed measurements. Record sample counts and actual movement or completed actions so comparisons remain meaningful.
 
+For a simulation optimization, measure normal play, heavy contact, settled objects and wake-up separately. Compare a pile with the same objects spread apart. Record active bodies or solver steps alongside contact counts and tick times. Resting contacts can outnumber active ones. Report idle gains separately and repeat noisy active measurements under comparable load before claiming a wider improvement.
+
 # Diagnose before changing
 
 - Measure frame time in milliseconds and report the median, p95, and p99 where enough samples exist. Inspect individual spikes and correlate them with CPU, rendering, allocation, loading, and simulation events.
