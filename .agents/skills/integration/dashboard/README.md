@@ -12,7 +12,7 @@ Run from this directory with Python 3.12+ and a new board path outside Git. Thes
 
 ```powershell
 $board = "$HOME/integration-boards/example.json"
-python desk.py $board init
+python desk.py $board init --project "Example" --task "CSV export"
 python desk.py $board add api "API changes" --thread 00000000-0000-4000-8000-000000000001
 python desk.py $board add design "Design review" --plan --track
 python desk.py $board update api --current "Checking responses" --thread-status running --step 1 --status passed
@@ -22,12 +22,30 @@ python desk.py $board serve
 
 Open the printed loopback URL. Use another terminal for updates and Ctrl+C to stop. Serialize writes. Each `--agents` array replaces the previous snapshot. See `python desk.py $board update --help` for model, effort, event and other fields.
 
+The header and browser tab show **Example | CSV export**. The board keeps both names across restarts. Without `--project`, the desk uses the folder containing the project's `.agents` directory, or **Project** for a user-level or unrecognized installation. Without `--task`, it shows **Integration desk**. Older boards use the same defaults.
+
+Use `python desk.py $board update integration --task "Filtered CSV export"` to rename the task while the desk is running. Pass `--project` to change the project name. Use short names suitable for sharing and keep paths out of both fields. Progress updates with `--current` leave the title unchanged.
+
 - **Add** creates active work. Use `--plan` for planning milestones.
 - **Track** with `add ... --track` or `update design --mode tracked` for observation only.
 - **Remove** with `update design --mode removed`. This hides the entry and its media without deleting files or stopping work. Restore with `--mode active` or `--mode tracked`. The initial integration entry stays active.
 - **Attach** with `attach api path/to/image.png --caption "Response preview"`. PNG, JPEG, WebP, MP4 and WebM are copied beside the board in `<board>.media`. Supply `--revision` for a specific commit.
 
 Update the integration owner's milestones in order, starting with step 1. Earlier steps must be passed or reused before a later one can run or finish. Reopening a dependency marks later running and completed steps stale. Recheck them in order after a revision change. Observed activity never advances milestones.
+
+## Project icons
+
+**Merge** is the default for the header and browser tab. To set a project logo for new boards, put it at `.agents/dashboard-icon.svg` in the project, outside the installed skill. On `init` the desk looks for `.agents/dashboard-icon`, then `public/favicon`, then `favicon` at the project root. At each location it checks `.svg`, `.png`, `.ico`, `.webp`, `.jpg` and `.jpeg` in order. User-level installations skip detection.
+
+Pass `--icon` to override detection on `init` or change a running board with `update integration`. Use a local file, `initials` for a colored monogram based on the project name, or `merge` to use the built-in symbol.
+
+```powershell
+python desk.py $board update integration --icon "path/to/logo.png"
+python desk.py $board update integration --icon initials
+python desk.py $board update integration --icon merge
+```
+
+Use a shareable image up to 1 MiB. Keep SVGs self-contained. The board saves a copy in `<board>.media` and serves it separately from feature previews. Run the update again to pick up changes to the source file. Existing boards without an icon keep Merge. Missing or unreadable images fall back to Merge.
 
 ## View multiple boards
 
@@ -36,6 +54,8 @@ For a read-only overview, select authorized boards with distinct integration own
 ```powershell
 python desk.py $board serve --title "Export" --with-board "Search" $otherBoard
 ```
+
+These titles label the board tabs. The combined header shows the shared project name or **Multiple projects**, followed by **Integration desk**. It uses Merge unless all boards share a project name and icon. Selecting a board shows its own project, task and icon.
 
 Check the combined overview, each owner view and the original evidence links or previews. The combined listener reads the original boards and can stop independently. Keep edits with the original owners. Identical feature keys remain separate across boards. Tracked rows stay outside progress totals. Use `--port` to request a specific available loopback port.
 

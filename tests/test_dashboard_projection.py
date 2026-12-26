@@ -12,6 +12,114 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".agents/skills/int
 import desk
 
 
+class DashboardBrandTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.board = self.root / "private" / "run.json"
+        assets = self.root / "demo-app/.agents/skills/integration/dashboard"
+        self.enterContext(patch.object(desk, "ASSETS", assets))
+
+    def cli(self, *args):
+        with patch.object(sys, "argv", ["desk.py", str(self.board), *args]):
+            desk.main()
+
+    def test_names_survive_activity_and_can_be_renamed_live(self):
+        self.cli("init", "--project", " Demo App ", "--task", " CSV export ")
+        self.cli("update", "integration", "--current", "Reviewing")
+        dashboard = desk.Dashboard(self.board)
+        owner = dashboard.read()["projects"][0]
+        self.assertEqual((owner["projectName"], owner["taskName"]), ("Demo App", "CSV export"))
+        self.cli("update", "integration", "--task", "Filtered export")
+        renamed = dashboard.read(force=True)["projects"][0]
+        self.assertEqual((renamed["projectName"], renamed["taskName"]), ("Demo App", "Filtered export"))
+        self.assertEqual((renamed["title"], renamed["current"]), ("Combined integration", "Reviewing"))
+
+    def test_default_uses_install_name_without_rewriting_legacy_boards(self):
+        self.cli("init")
+        owner = desk.read(self.board)[0]
+        self.assertEqual(owner.pop("projectName"), "demo-app")
+        self.board.write_text(json.dumps([owner]), encoding="utf-8")
+        self.assertEqual(desk.public_board(self.board)["projects"][0]["projectName"], "demo-app")
+        self.assertEqual(desk.read(self.board), [owner])
+        with patch.object(desk, "ASSETS", Path.home().resolve() / ".agents/skills/integration/dashboard"):
+            self.assertEqual(desk.installed_project_name(), "Project")
+
+    def test_icon_priority_snapshot_and_reset(self):
+        root = self.root / "demo-app"
+        fallback = root / "public/favicon.svg"
+        override = root / ".agents/dashboard-icon.svg"
+        for icon in (fallback, override):
+            icon.parent.mkdir(parents=True)
+            icon.write_bytes(desk.initials_icon(icon.stem))
+        self.assertEqual(desk.find_project_icon(), override)
+        self.cli("init")
+        dashboard = desk.Dashboard(self.board)
+        owner = dashboard.read()["projects"][0]
+        name = owner["projectIcon"]
+        self.assertEqual(dashboard.media_path(name).read_bytes(), override.read_bytes())
+        self.assertNotIn(str(root), repr(owner))
+        self.assertNotIn("media", owner)
+        override.unlink()
+        self.assertEqual(desk.find_project_icon(), fallback)
+        self.assertTrue(dashboard.media_path(name).is_file())
+        self.cli("update", "integration", "--icon", str(fallback))
+        self.assertIsNone(dashboard.media_path(name))
+        replacement = dashboard.read(force=True)["projects"][0]["projectIcon"]
+        self.assertEqual(dashboard.media_path(replacement).read_bytes(), fallback.read_bytes())
+        self.cli("update", "integration", "--icon", "merge")
+        self.assertIsNone(dashboard.media_path(replacement))
+        self.assertNotIn("projectIcon", dashboard.read(force=True)["projects"][0])
+
+    def test_initials_follow_project_name_and_missing_snapshot_falls_back(self):
+        self.cli("init", "--icon", "initials", "--project", "Demo App")
+        self.cli("update", "integration", "--project", "New & Improved")
+        owner = desk.public_board(self.board)["projects"][0]
+        icon = desk.media_folder(self.board) / owner["projectIcon"]
+        self.assertIn(b">NI</text>", icon.read_bytes())
+        icon.unlink()
+        self.assertNotIn("projectIcon", desk.public_board(self.board)["projects"][0])
+
+    def test_reset_retains_an_image_also_attached_as_evidence(self):
+        source = self.root / "example.png"
+        source.write_bytes(b"\x89PNG\r\n\x1a\n" + b"sample")
+        self.cli("init", "--icon", str(source))
+        self.cli("add", "api", "API")
+        self.cli("attach", "api", str(source), "--caption", "Preview")
+        owner, feature = desk.public_board(self.board)["projects"]
+        name = owner["projectIcon"]
+        self.assertEqual(feature["media"][0]["id"], name)
+        dashboard = desk.Dashboard(self.board)
+        self.cli("update", "integration", "--icon", "merge")
+        self.assertEqual(dashboard.media_path(name).read_bytes(), source.read_bytes())
+        self.cli("update", "api", "--mode", "removed")
+        self.assertIsNone(dashboard.media_path(name))
+
+    def test_invalid_icons_preserve_the_board(self):
+        icon = self.root / "demo-app/favicon.svg"
+        icon.parent.mkdir()
+        icon.write_bytes(b"<html/>")
+        with patch("sys.stderr"):
+            self.cli("init")
+        self.assertNotIn("projectIcon", desk.read(self.board)[0])
+        original = self.board.read_bytes()
+        for data in (b"<html/>", b"<svg", b" " * (desk.ICON_LIMIT + 1)):
+            icon.write_bytes(data)
+            with patch("sys.stderr"), self.assertRaises(SystemExit):
+                self.cli("update", "integration", "--icon", str(icon))
+            self.assertEqual(self.board.read_bytes(), original)
+
+    def test_feature_cannot_change_board_branding(self):
+        self.cli("init")
+        self.cli("add", "api", "API")
+        original = self.board.read_bytes()
+        for option in ("--project", "--icon"):
+            with patch("sys.stderr"), self.assertRaises(SystemExit):
+                self.cli("update", "api", option, "initials")
+        self.assertEqual(self.board.read_bytes(), original)
+
+
 class IntegrationMilestoneTests(unittest.TestCase):
     def test_explicit_board_start_excludes_prior_turn(self):
         history = desk.TokenHistory()

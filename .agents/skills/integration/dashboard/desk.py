@@ -18,6 +18,7 @@ from tempfile import NamedTemporaryFile
 from threading import Lock, Thread
 import time
 from uuid import UUID
+from xml.etree import ElementTree
 
 
 ASSETS = Path(__file__).resolve().parent
@@ -31,10 +32,27 @@ STAGES = {
 STATES = ("pending", "running", "passed", "failed", "blocked", "reused", "stale")
 MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp",
          ".mp4": "video/mp4", ".webm": "video/webm"}
+ICONS = {".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
+         ".webp": "image/webp", ".jpg": "image/jpeg"}
+ICON_LIMIT = 1024 * 1024
 
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def installed_project():
+    # Boards live outside the checkout. Ignore user-level and nonstandard installs.
+    skills = ASSETS.parent.parent
+    root = skills.parent.parent
+    if skills.name == "skills" and skills.parent.name == ".agents" and root.name and root != Path.home().resolve():
+        return root
+    return None
+
+
+def installed_project_name():
+    root = installed_project()
+    return root.name if root else "Project"
 
 
 def project(key, title, kind):
@@ -246,6 +264,96 @@ def media_folder(board):
     return board.with_name(board.name + ".media")
 
 
+def snapshot_media(board, suffix, chunks):
+    folder = media_folder(board)
+    folder.mkdir(exist_ok=True)
+    if folder.resolve() != folder:
+        raise ValueError("Media directory must be local to this board")
+    digest = sha256()
+    with NamedTemporaryFile(dir=folder, delete_on_close=False) as temp:
+        for chunk in chunks:
+            digest.update(chunk)
+            temp.write(chunk)
+        temp.close()
+        name = digest.hexdigest() + suffix
+        target = folder / name
+        if not target.exists():
+            Path(temp.name).replace(target)
+    return name
+
+
+def matches_header(suffix, header):
+    signatures = {".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff",
+                  ".ico": b"\0\0\1\0", ".webm": b"\x1aE\xdf\xa3"}
+    if suffix == ".webp":
+        return header.startswith(b"RIFF") and header[8:12] == b"WEBP"
+    if suffix == ".mp4":
+        return header[4:8] == b"ftyp"
+    return header.startswith(signatures[suffix])
+
+
+def find_project_icon():
+    root = installed_project()
+    if root:
+        for stem in (".agents/dashboard-icon", "public/favicon", "favicon"):
+            for suffix in (*ICONS, ".jpeg"):
+                path = root / (stem + suffix)
+                if path.is_file() and path.resolve() == path:
+                    return path
+    return None
+
+
+def initials_icon(name):
+    letters = "".join(word[0] for word in re.findall(r"[^\W_]+", name)[:2]).upper()[:2] or "P"
+    colors = ("#bfadff", "#67efd0", "#ffbe66", "#8cddff", "#fc9279")
+    color = colors[sha256(name.casefold().encode()).digest()[0] % len(colors)]
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">'
+            f'<rect x="2" y="2" width="44" height="44" rx="12" fill="{color}"/>'
+            f'<text x="24" y="33" text-anchor="middle" font-family="sans-serif" font-size="24" '
+            f'font-weight="bold" fill="#141031">{letters}</text></svg>').encode()
+
+
+def read_icon(path):
+    suffix = path.suffix.lower()
+    if suffix == ".jpeg":
+        suffix = ".jpg"
+    if suffix not in ICONS or not path.is_file():
+        raise ValueError("Choose a local SVG, PNG, ICO, WebP or JPEG icon")
+    with path.open("rb") as stream:
+        data = stream.read(ICON_LIMIT + 1)
+    if len(data) > ICON_LIMIT:
+        raise ValueError("Choose an icon of at most 1 MiB")
+    if suffix == ".svg":
+        xml = data.decode("utf-8-sig")
+        if "<!ENTITY" in xml or ElementTree.fromstring(xml).tag != "{http://www.w3.org/2000/svg}svg":
+            raise ValueError("Choose a standalone SVG without entity declarations")
+    elif not matches_header(suffix, data):
+        raise ValueError("Icon format does not match its extension")
+    return data, suffix
+
+
+def set_icon(board, owner, choice, parser):
+    try:
+        source = find_project_icon() if choice is None else choice
+        if source is None or source == "merge":
+            owner.pop("projectIcon", None)
+            owner.pop("useInitials", None)
+            return
+        if source == "initials":
+            data, suffix = initials_icon(owner.get("projectName") or installed_project_name()), ".svg"
+        else:
+            data, suffix = read_icon(Path(source))
+        owner["projectIcon"] = snapshot_media(board, suffix, [data])
+        if source == "initials":
+            owner["useInitials"] = True
+        else:
+            owner.pop("useInitials", None)
+    except (OSError, ValueError, ElementTree.ParseError) as error:
+        if choice is not None:
+            parser.error(f"Cannot set dashboard icon: {error}")
+        print("Project icon unavailable. Using Merge.", file=sys.stderr)
+
+
 def attach(board, item, args, parser):
     """Snapshot explicit captures before their worktrees or logs disappear."""
     source = args.file
@@ -254,30 +362,14 @@ def attach(board, item, args, parser):
         suffix = ".jpg"
     if suffix not in MEDIA or not source.is_file() or not args.caption.strip():
         parser.error("Choose a PNG, JPEG, WebP, MP4 or WebM file and a caption")
-    folder = media_folder(board)
-    folder.mkdir(exist_ok=True)
-    if folder.resolve() != folder:
-        parser.error("Media directory must be local to this board")
-    digest = sha256()
     with source.open("rb") as stream:
-        header = stream.read(12)
-        valid = {".png": header.startswith(b"\x89PNG\r\n\x1a\n"),
-                 ".jpg": header.startswith(b"\xff\xd8\xff"),
-                 ".webp": header.startswith(b"RIFF") and header[8:] == b"WEBP",
-                 ".mp4": header[4:8] == b"ftyp", ".webm": header.startswith(b"\x1aE\xdf\xa3")}
-        if not valid[suffix]:
+        if not matches_header(suffix, stream.read(12)):
             parser.error("Capture format does not match the file extension")
         stream.seek(0)
-        with NamedTemporaryFile(dir=folder, delete_on_close=False) as temp:
-            pending = Path(temp.name)
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-                temp.write(chunk)
-            temp.close()
-            name = digest.hexdigest() + suffix
-            target = folder / name
-            if not target.exists():
-                pending.replace(target)
+        try:
+            name = snapshot_media(board, suffix, iter(lambda: stream.read(1024 * 1024), b""))
+        except ValueError as error:
+            parser.error(str(error))
     capture = dict(id=name, url="/media/" + name, kind=MEDIA[suffix].split("/")[0],
                    caption=args.caption.strip(), revision=args.revision or "", at=now())
     item["media"] = [capture] + [m for m in item.get("media", []) if m["id"] != name]
@@ -568,6 +660,13 @@ def add_live_tokens(target, session_id):
 def public_board(path):
     projects = [p for p in read(path) if p.get("mode") != "removed"]
     parent = next((p for p in projects if p["id"] == "integration"), None)
+    if parent and not parent.get("projectName"):
+        parent["projectName"] = installed_project_name()
+    if parent and "projectIcon" in parent:
+        icon = parent["projectIcon"]
+        if (not isinstance(icon, str) or not re.fullmatch(r"[0-9a-f]{64}\.[a-z]+", icon)
+                or Path(icon).suffix not in ICONS or not (media_folder(path) / icon).is_file()):
+            parent.pop("projectIcon")
     for item in projects:
         item["runs"] = [verification(r, item["revision"], evidence=i == 0 or (item is parent and i == 1))
                         for i, r in enumerate(item["runs"])]
@@ -885,8 +984,9 @@ class Dashboard:
             projects = read(board)
             if group and owner_group(projects) != group:
                 continue
-            if any(m["id"] == name for p in projects if p.get("mode") != "removed"
-                   for m in p.get("media", [])):
+            if any((p["id"] == "integration" and p.get("projectIcon") == name and Path(name).suffix in ICONS)
+                   or any(m["id"] == name for m in p.get("media", []))
+                   for p in projects if p.get("mode") != "removed"):
                 file = media_folder(board) / name
                 if file.resolve() == file and file.is_file():
                     return file
@@ -898,7 +998,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def media(self, name):
-        if not re.fullmatch(r"[0-9a-f]{64}\.[a-z0-9]+", name) or Path(name).suffix not in MEDIA:
+        if not re.fullmatch(r"[0-9a-f]{64}\.[a-z0-9]+", name):
+            return self.send_error(404)
+        mime = MEDIA.get(Path(name).suffix) or ICONS.get(Path(name).suffix)
+        if not mime:
             return self.send_error(404)
         try:
             file = self.server.dashboard.media_path(name)
@@ -931,7 +1034,7 @@ class Handler(BaseHTTPRequestHandler):
             remaining = end - start + 1
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-            self.headers_for_body(MEDIA[file.suffix], remaining)
+            self.headers_for_body(mime, remaining)
             stream.seek(start)
             try:
                 while remaining:
@@ -974,7 +1077,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(length))
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        if mime == "image/svg+xml":
+            # Also isolate custom artwork opened directly as a document.
+            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+        else:
+            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
         self.end_headers()
 
 
@@ -1056,7 +1163,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("board", type=Path)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("init")
+    init = commands.add_parser("init")
     serve = commands.add_parser("serve")
     serve.add_argument("--tailscale", action="store_true", help="Share privately with the PC owner's Tailscale account")
     serve.add_argument("--title", help="Display name for the first board in a combined view")
@@ -1083,6 +1190,10 @@ def main():
                       help="Attest exact feature inclusion and complete coverage including failed tests")
     update = commands.add_parser("update")
     update.add_argument("key")
+    for command in (init, update):
+        command.add_argument("--project", type=str.strip, help="Dashboard project name (integration owner only)")
+        command.add_argument("--task", type=str.strip, help="Dashboard task name (default: Integration desk)")
+        command.add_argument("--icon", metavar="FILE|merge|initials", help="Project logo, Merge or generated initials")
     for field in ("branch", "revision", "current", "blocker", "next", "event", "note"):
         update.add_argument("--" + field)
     update.add_argument("--thread", type=UUID)
@@ -1098,9 +1209,15 @@ def main():
     path = args.board.resolve()
     if args.action == "init":
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            parser.error("Board already exists")
+        owner = project("integration", "Combined integration", "integration")
+        owner["projectName"] = args.project or installed_project_name()
+        if args.task:
+            owner["taskName"] = args.task
+        set_icon(path, owner, args.icon, parser)
+        owner["startedAt"] = owner["updated"]
         with path.open("x", encoding="utf-8") as out:
-            owner = project("integration", "Combined integration", "integration")
-            owner["startedAt"] = owner["updated"]
             json.dump([owner], out)
         return
     if args.action == "serve":
@@ -1148,6 +1265,13 @@ def main():
             parser.error("Use the full lowercase Git SHA")
         attach(path, item, args, parser)
     else:
+        if args.project is not None or args.task is not None or args.icon is not None:
+            if args.key != "integration":
+                parser.error("Set dashboard names and icons with update integration")
+            if args.project is not None:
+                item["projectName"] = args.project or installed_project_name()
+            if args.task is not None:
+                item["taskName"] = args.task
         changed = ((args.revision and args.revision != item["revision"])
                    or (args.thread and str(args.thread) != item["thread"]))
         new_run = args.run and (not item["runs"] or str(args.run.resolve()) != item["runs"][0]["folder"])
@@ -1208,6 +1332,10 @@ def main():
                 parser.error("Set --revision and supply an existing run directory with a simple ID (e.g. build-42)")
             item["runs"] = [dict(folder=str(folder), revision=item["revision"])] + [
                 r for r in item["runs"] if r["folder"] != str(folder)][:5]
+        if args.icon is not None:
+            set_icon(path, item, args.icon, parser)
+        elif args.project is not None and item.get("useInitials"):
+            set_icon(path, item, "initials", parser)
         item["updated"] = now()
         if args.event:
             item["events"].insert(0, dict(at=item["updated"], text=args.event))

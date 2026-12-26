@@ -2,6 +2,8 @@
 
 Follow the [dashboard CLI](../dashboard/README.md) from the installed skill folder. Keep the private board and adjacent media outside Git. The integration owner is the sole writer. On resume reuse the board, server and tab. Retain the serving session and share the verified local link after checking the page and `/api/board` against this run. Open the local view in the Codex side panel when available and appropriate.
 
+Check the project icon and both names in the header and browser tab. Keep them stable across progress updates. To correct a name or reflect a renamed task on an existing board, use `update integration --project "Example" --task "CSV export"` with the actual names. Use `--current` for the latest activity. Only pass `--icon` for a shareable local logo or an explicit icon preference.
+
 When authorized for private phone access, use `serve --tailscale`. Verify the actual owner-only HTTPS endpoint including port before sharing it. Never enable Funnel, replace routes or change network policy. If unavailable, give the reason and continue locally. Confirm a real update reaches the page. Leave reopen and stop instructions with the final snapshot.
 
 ## Update on changes

@@ -46,8 +46,19 @@
     }
     return { sum, missing, known: usage.size - missing, cost: priced ? cost : null, partial: priced > 0 && priced < usage.size };
   }
+  function dashboardBrand(rows) {
+    const owners = rows.filter(row => row.id === "integration" || row.owner);
+    const names = new Set(owners.map(owner => owner.projectName));
+    const project = names.size > 1 ? "Multiple projects" : owners[0]?.projectName || "";
+    const task = owners.length === 1 && owners[0].taskName || "Integration desk";
+    const file = owners[0]?.projectIcon;
+    const shared = names.size === 1 && owners.every(owner => owner.projectIcon === file);
+    const icon = shared && /^[0-9a-f]{64}\.(svg|png|ico|jpg|webp)$/.test(file)
+      ? "/media/" + file : "brand.svg";
+    return { project, task, icon };
+  }
   if (typeof document === "undefined" && typeof module !== "undefined" && module.exports) {
-    module.exports = { summarizeUsage };
+    module.exports = { summarizeUsage, dashboardBrand };
     return;
   }
 
@@ -1096,6 +1107,25 @@
   let galleryProject = "";
   let galleryKey = "";
   let galleryNode = null;
+  let requestedIcon = "brand.svg";
+  function showIcon(src) {
+    const logo = byId("project-icon");
+    logo.onerror = src === "brand.svg" ? null : () => showIcon("brand.svg");
+    logo.src = byId("project-favicon").href = src;
+  }
+  function renderTitle() {
+    const { project, task, icon } = dashboardBrand(projects);
+    if (icon !== requestedIcon) {
+      requestedIcon = icon;
+      showIcon(icon);
+    }
+    for (const [id, name] of [["project-name", project], ["task-name", task]]) {
+      const node = byId(id);
+      if (node.textContent !== name) node.textContent = node.title = name;
+    }
+    const title = project ? project + " | " + task : task;
+    if (document.title !== title) document.title = title;
+  }
   function render() {
     const scope = allProjects.find(p => p.id === selected)?.group || selected;
     if (isGrouped()) {
@@ -1104,6 +1134,7 @@
     } else {
       projects = allProjects;
     }
+    renderTitle();
     renderTabs();
     const project = projects.find((p) => p.id === selected);
     const key = JSON.stringify([selected, project || projects]);
