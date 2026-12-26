@@ -164,6 +164,18 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual(feature["threadStatus"], "running")
         self.assertEqual(desk.public_board(self.board)["projects"][0]["threadStatus"], "idle")
 
+    def test_optional_metrics_do_not_change_existing_credit_snapshot(self):
+        steps = [dict(step="unit", status="passed", seconds=2.5),
+                 dict(step="lint", status="reused", seconds=0),
+                 dict(step="package", status="passed", seconds=1)]
+        self.write_report(self.combined, dict(self.combined_report, elapsedSeconds=4, steps=steps))
+        self.reconcile()
+        feature = self.feature()
+        self.assertTrue(feature["integrated"])
+        snapshot = feature["reconciliations"][0]["evidence"]["combined"]
+        self.assertEqual(set(snapshot), {"id", "task", "status", "steps"})
+        self.assertTrue(all(set(step) == {"name", "status"} for step in snapshot["steps"]))
+
     def test_report_byte_changes_invalidate_even_when_summary_matches(self):
         for folder in (self.original, self.combined):
             with self.subTest(folder=folder.name):

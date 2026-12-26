@@ -27,6 +27,24 @@ Open the printed loopback URL. Use another terminal for updates and Ctrl+C to st
 - **Remove** with `update design --mode removed`. This hides the entry and its media without deleting files or stopping work. Restore with `--mode active` or `--mode tracked`. The initial integration entry stays active.
 - **Attach** with `attach api path/to/image.png --caption "Response preview"`. PNG, JPEG, WebP, MP4 and WebM are copied beside the board in `<board>.media`. Supply `--revision` for a specific commit.
 
+Update the integration owner's milestones in order, starting with step 1. Earlier steps must be passed or reused before a later one can run or finish. Reopening a dependency marks later running and completed steps stale. Recheck them in order after a revision change. Observed activity never advances milestones.
+
+## View multiple boards
+
+For a read-only overview, select authorized boards with distinct integration owner UUIDs. Match each owner to the `integration` entry's `thread` field. Have each owner record their actual UUID on their own board if needed. Use distinct display titles and repeat `--with-board` for additional owners.
+
+```powershell
+python desk.py $board serve --title "Export" --with-board "Search" $otherBoard
+```
+
+Check the combined overview, each owner view and the original evidence links or previews. The combined listener reads the original boards and can stop independently. Keep edits with the original owners. Identical feature keys remain separate across boards. Tracked rows stay outside progress totals. Use `--port` to request a specific available loopback port.
+
+## Activity and token history
+
+The server checks the board on each poll and refreshes local observations on the first poll after ten seconds or sooner when the board changes. Use **Refresh dashboard** to reread metric sources. The sync clock records successful metric collection. More recent observations can update the displayed activity, model and effort without changing the saved board. Explicit blocked, failed and completed thread outcomes remain in place.
+
+The overview chart shows cumulative token increases since integration began, split by the model observed at each sample. Hover over a time to inspect it and move the mouse away to resume live readings. The chart excludes tracked rows and counts each participating UUID once, using its earliest participating board start. For older boards the start is estimated from the available events. Missing sessions make the chart partial. Lifetime totals and their cost estimates use a different time window and model attribution.
+
 ## Optional verification
 
 Use `update api --revision <full-lowercase-40-character-SHA> --run path/to/build-42`. The directory ID starts with an ASCII letter or digit and may contain letters, digits, dots, underscores and hyphens (128 characters maximum). An optional UTF-8 `results.json` inside it looks like this.
@@ -37,9 +55,15 @@ Use `update api --revision <full-lowercase-40-character-SHA> --run path/to/build
   "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "task": "CI",
   "status": "passed",
-  "steps": [{"step": "unit_tests", "status": "passed"}]
+  "steps": [{"step": "unit_tests", "status": "passed", "seconds": 12}],
+  "elapsedSeconds": 15,
+  "waitSeconds": 3,
+  "execution": "Parallel",
+  "testCounts": [{"name": "unit", "total": 42, "passed": 42, "failed": 0, "skipped": 0}]
 }
 ```
+
+Timings, execution mode (`Sequential` or `Parallel`) and suite counts are optional display fields. Use nonnegative seconds, integer counts and short suite identifiers. These metrics provide context only.
 
 The ID and commit must match the folder and current revision. Use ASCII letters, digits, underscores or hyphens for task and step names. Steps start with a letter and allow up to 61 characters. Step states match `update --status`. Run states are passed, failed or stale. A pass requires a nonempty list of valid steps, each passed or reused. Inconsistent passes display as stale. Missing or mismatched evidence defaults to stale. Without a report, recent `*.txt` logs suggest running for 15 minutes. Only eligible log names appear and logs never prove success.
 
@@ -94,6 +118,6 @@ Uncached input is total input minus cached input. Price those two portions separ
 
 ## Privacy
 
-Keep boards, captures and runs outside version control. Anyone with local access to the listener can read visible board fields, including IDs, assignments, results, notes and attached media. Run directory paths and log contents stay local. For UUIDs, the server reads up to the last 4 MiB of matching rollout files under `$CODEX_HOME/sessions` (default `~/.codex/sessions`). Only the cumulative token total and estimated USD from that usage data appear in the browser.
+Keep boards, captures and runs outside version control. Anyone with local access to the listener can read visible board fields, including IDs, assignments, results, notes and attached media. Run directory paths and log contents stay local. For registered Codex UUIDs and their observed delegations, the server reads matching local rollout files under `$CODEX_HOME/sessions` (default `~/.codex/sessions`). It scans structured activity and usage history from the beginning to recover earlier delegations, then reads appended events. The last 4 MiB supply lifetime totals. Shared views can reveal agent IDs and names, statuses, models, effort, timing, usage and estimated costs. Keep conversation text, raw logs and private identifiers out of display fields. Confirm authorization for every board before sharing a combined view.
 
 Default serving binds only to 127.0.0.1. Only when explicitly authorized, `serve --tailscale` also starts foreground Tailscale Serve on a user-owned MagicDNS device. The separate proxy listener checks the owner's Tailscale login. Local access remains available. Stop with Ctrl+C. Never use public Funnel for this board.

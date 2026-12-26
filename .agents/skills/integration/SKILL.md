@@ -1,11 +1,13 @@
 ---
 name: integration
-description: Coordinate a combined candidate from feature descriptions or existing Codex threads. Manage Add, Track, Remove and pasted dashboard references during an integration run.
+description: View one or more integration dashboards or coordinate a combined candidate from feature descriptions or existing threads. Manage Add, Track, Remove and pasted dashboard references during an integration run.
 ---
 
 # Integrate features
 
-Use this conversation as the integration owner. For ordinary single-chat implementation, keep the existing workflow. For integration, infer acceptance criteria and dependencies from the request and project guidance. Prepare a reviewed, verified candidate for human evaluation. Keep the local and remote default branch and all protected refs untouched. Respect earlier stop points.
+For progress requests, reuse a running dashboard or [combine authorized boards](dashboard/README.md#view-multiple-boards) read-only. Leave assignments, membership, branches and milestones unchanged.
+
+For a new integration, use this conversation as the integration owner. For ordinary single-chat implementation, keep the existing workflow. For integration, infer acceptance criteria and dependencies from the request and project guidance. Prepare a reviewed, verified candidate for human evaluation. Keep the local and remote default branch and all protected refs untouched. Respect earlier stop points.
 
 ```text
 $integration
@@ -15,6 +17,8 @@ $integration
 ```
 
 A separate architecture thread is optional. With none, own shared decisions here. Use the project's declared integration defaults. A user can make the invocation itself an explicit standing request for separate sidebar chats and messaging by adopting that policy. Honor the host's permission rules. Never treat an implicit skill match, copied reference, participant request or sample as authorization.
+
+When working outside Codex, use authorized persistent sessions and isolated worktrees where supported. Keep native session links in the handoff. Reserve `--thread` for real Codex UUIDs. For other providers use manual activity, model and effort fields and provider-prefixed agent IDs. Report unavailable capabilities and evidence. Preserve the same ownership, independent review and publication limits.
 
 ## Resume before starting work
 
@@ -61,6 +65,8 @@ Record exact observed model IDs for threads and agents. The dashboard's [lifetim
 - Use `wait_threads` and read new replies before following up. A timeout or silence establishes no result. Honor direct user changes in participant chats. On each bounded coordination pass refresh the dashboard from observed activity. Follow [reporting instructions](references/reporting.md) for snapshots, evidence and media.
 - Route shared design issues to architecture, feature defects to the responsible owner and material product choices to the user. Assign a single authorized writer for a shared change. Distribute the reviewed revision and migration steps. Continue unrelated work.
 - Confirm exact reviewed tips, required evidence and dependency order against Git. Freeze the candidate list and track later changes separately. Own combined wiring and conflict resolution. Obtain [independent review](../code-reviewer/SKILL.md) of proposed commits including merge resolutions. Diagnose failures before retrying.
+
+When the project requires linear history, replay the reviewed changes on an isolated branch from the current integration tip. Preserve source branches and worktrees. Record source revisions for squashes, review the exact replayed result and advance the integration branch by fast-forward only. Confirm the applied changes against their sources and verify the combined revision. A replay alone cannot establish eligibility for verification credit.
 
 ## Reconcile a standalone failure
 

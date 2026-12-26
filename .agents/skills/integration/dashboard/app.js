@@ -100,24 +100,348 @@
   };
   const tabs = byId("project-tabs");
   const view = byId("view");
+  let allProjects = [];
   let projects = [];
   let selected = "";
+  let pendingPreview = false;
   let snapshotKey = "";
   let lastSuccess = null;
+  let metricSyncedAt = null;
+  let refreshPending = false;
   let failures = 0;
   let busy = false;
-
-  function hashId() {
-    try { return decodeURIComponent(location.hash.slice(1)); }
-    catch (_) { return ""; }
+  let usageViews = null;
+  let usageError = false;
+  let usageBusy = false;
+  let usageRefreshPending = false;
+  let usageVersion = 0;
+  let usageGroup = null;
+  let pinnedPoint = null;
+  let usagePoints = [];
+  let modelSeries = new Map();
+  let modelEntries = [];
+  let modelRowNodes = new Map();
+  const modelColors = new Map([["gpt-6.3-astra", "#cbb3ff"], ["gpt-6-luna", "#18d6b3"], ["gpt-6.2-sol", "#ffcc72"]]);
+  const palette = ["#76c7ff", "#f68ebd", "#a9d96b", "#ff967e", "#75a7ff", "#dbd173", "#8de1a6", "#e8a7e5", "#c6cde0"];
+  function modelColor(name) {
+    if (modelColors.has(name)) return modelColors.get(name);
+    const used = new Set(modelColors.values());
+    let hash = 0;
+    for (const char of name) hash = (Math.imul(hash, 31) + char.codePointAt(0)) >>> 0;
+    let color = "";
+    for (let i = 0; i < palette.length; i++) {
+      const candidate = palette[(hash + i) % palette.length];
+      if (!used.has(candidate)) { color = candidate; break; }
+    }
+    if (!color) {
+      let hue = (hash * 137.508) % 360;
+      color = "hsl(" + hue + " 70% 68%)";
+      while (used.has(color)) {
+        hue = (hue + 137.508) % 360;
+        color = "hsl(" + hue + " 70% 68%)";
+      }
+    }
+    modelColors.set(name, color);
+    return color;
   }
-  function select(id, navigate) {
-    selected = projects.some((p) => p.id === id) ? id : "";
+  const usageHost = el("div", "usage-host");
+  const numberFormat = new Intl.NumberFormat("en-US");
+  const percentFormat = new Intl.NumberFormat(undefined, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+  const localTime = value => new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+  const svgElement = (tag, attributes) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+    return node;
+  };
+  const usagePanel = el("section", "panel usage-panel");
+  const usageHeader = el("div", "panel-header");
+  usageHeader.append(el("h2", "", "Token usage since integration began"));
+  const usageBody = el("div", "usage-body");
+  const usagePeriod = el("p", "usage-period");
+  const usageNotice = el("p", "usage-notice");
+  usageNotice.setAttribute("role", "status");
+  const usageCharts = el("div", "usage-charts");
+  const trend = el("section", "usage-trend");
+  trend.append(el("h3", "", "Cumulative tokens"));
+  const inspection = el("div", "usage-inspection");
+  const inspectionCount = el("strong");
+  const inspectionDate = el("span");
+  const followLatest = el("button", "usage-follow", "Follow latest");
+  followLatest.type = "button";
+  followLatest.hidden = true;
+  inspection.append(inspectionCount, inspectionDate, followLatest);
+  const chart = el("div", "usage-chart");
+  const yAxis = el("div", "usage-y-axis");
+  yAxis.setAttribute("aria-hidden", "true");
+  const yLabels = [el("span"), el("span"), el("span")];
+  yAxis.append(...yLabels);
+  const plot = el("div", "usage-plot");
+  plot.tabIndex = 0;
+  plot.setAttribute("role", "slider");
+  plot.setAttribute("aria-label", "Inspect cumulative token samples");
+  const drawing = svgElement("svg", { viewBox: "0 0 640 160", preserveAspectRatio: "none", "aria-hidden": "true" });
+  for (const y of [8, 80, 152]) drawing.append(svgElement("line", { x1: 4, y1: y, x2: 636, y2: y, class: "usage-gridline" }));
+  const area = svgElement("path", { class: "usage-area" });
+  const modelLines = svgElement("g", { class: "usage-model-lines" });
+  const line = svgElement("path", { class: "usage-line" });
+  const cursor = svgElement("line", { class: "usage-cursor", y1: 8, y2: 152 });
+  const modelDots = svgElement("g", { class: "usage-model-dots" });
+  const dot = svgElement("circle", { class: "usage-dot", r: 4 });
+  drawing.append(area, modelLines, line, cursor, modelDots, dot);
+  plot.append(drawing);
+  const xAxis = el("div", "usage-x-axis");
+  xAxis.setAttribute("aria-hidden", "true");
+  const xLabels = [el("span"), el("span"), el("span")];
+  xAxis.append(...xLabels);
+  chart.append(yAxis, plot, xAxis);
+  const legend = el("div", "usage-legend");
+  const totalLegend = el("span", "usage-total-legend", "Total");
+  const modelLegend = el("span", "", "Model lines match the bars");
+  legend.append(totalLegend, modelLegend);
+  const hint = el("p", "usage-hint", "Move, tap or use the arrow keys to inspect recorded samples.");
+  trend.append(inspection, chart, legend, hint);
+  const breakdown = el("section", "usage-breakdown");
+  breakdown.append(el("h3", "", "Tokens by model"));
+  const modelScopeNote = el("p", "usage-model-note");
+  const modelRows = el("div", "usage-models");
+  breakdown.append(modelScopeNote, modelRows);
+  usageCharts.append(trend, breakdown);
+  usageBody.append(usagePeriod, usageNotice, usageCharts,
+    el("p", "usage-hint", "Distinct threads counted once. Tracked threads are excluded. Agent totals elsewhere are lifetime usage."));
+  usagePanel.append(usageHeader, usageBody);
+  usageHost.append(usagePanel);
+  let plotDomain = [0, 1, 1];
+  let usagePaintKey = "";
+  function pointPosition(point) {
+    const [start, end, ceiling] = plotDomain;
+    return [4 + 632 * (point[0] - start) / (end - start || 1), 152 - 144 * point[1] / ceiling];
+  }
+  function prepareModels(data, samples) {
+    const latest = new Map(Object.entries(data.models || {}).filter(([, n]) => Number.isFinite(n) && n >= 0));
+    const history = new Map(Object.entries(data.modelPoints || {}));
+    const rawLength = list(data.points).length;
+    const complete = samples.length > 0 && history.size > 0 && [...latest.keys()].every(name => history.has(name))
+      && [...history.values()].every(values => Array.isArray(values) && values.length === rawLength
+        && values.every(n => Number.isFinite(n) && n >= 0));
+    modelSeries = new Map();
+    modelLines.replaceChildren();
+    modelDots.replaceChildren();
+    if (complete) {
+      for (const [name, values] of history) modelSeries.set(name, { values: samples.map(s => values[s.index]) });
+    }
+    const names = new Set([...latest.keys(), ...(complete ? history.keys() : [])]);
+    modelEntries = [...names].map(name => ({
+      name, latest: latest.get(name) ?? (modelSeries.get(name)?.values.at(-1) || 0)
+    })).sort((a, b) => b.latest - a.latest || a.name.localeCompare(b.name));
+    modelScopeNote.textContent = complete ? "At the inspected sample" : "Latest totals · model history unavailable";
+    modelLegend.hidden = !complete;
+    modelRowNodes = new Map();
+    const rows = modelEntries.map(({ name }) => {
+      const row = el("div", "usage-model");
+      row.style.setProperty("--model-color", modelColor(name));
+      const label = el("div", "usage-model-label");
+      const title = el("strong", "usage-model-name", name);
+      const value = el("div", "usage-model-value");
+      const share = el("strong");
+      const count = el("span");
+      value.append(share, count);
+      label.append(title, value);
+      const track = el("div", "usage-model-track");
+      const fill = el("div", "usage-model-fill");
+      track.append(fill);
+      row.append(label, track);
+      modelRowNodes.set(name, { share, count, fill });
+      return row;
+    });
+    modelRows.replaceChildren(...(rows.length ? rows : [el("p", "usage-hint", "No model breakdown available.")]));
+    updateModelShares(null);
+  }
+  function drawModels() {
+    for (const [name, series] of modelSeries) {
+      const path = series.values.map((value, index) => {
+        const [x, y] = pointPosition([usagePoints[index][0], value]);
+        return (index ? "L" : "M") + x + " " + y;
+      }).join(" ");
+      const color = modelColor(name);
+      modelLines.append(svgElement("path", { class: "usage-model-line", d: path, stroke: color }));
+      series.dot = svgElement("circle", { class: "usage-series-dot", r: 3, fill: color });
+      modelDots.append(series.dot);
+    }
+  }
+  function updateModelShares(index) {
+    const counts = modelEntries.map(({ name, latest }) => modelSeries.get(name)?.values[index] ?? latest);
+    const total = counts.reduce((sum, n) => sum + n, 0);
+    modelEntries.forEach(({ name }, i) => {
+      const nodes = modelRowNodes.get(name);
+      const share = total ? counts[i] / total : 0;
+      nodes.share.textContent = percentFormat.format(share);
+      nodes.count.textContent = numberFormat.format(counts[i]) + " tokens";
+      nodes.fill.style.width = (100 * share) + "%";
+    });
+  }
+  function inspectPoint(index, input) {
+    if (!usagePoints.length) return;
+    index = Math.max(0, Math.min(usagePoints.length - 1, index));
+    const point = usagePoints[index];
+    if (input) pinnedPoint = { time: point[0], input };
+    followLatest.hidden = !pinnedPoint || pinnedPoint.input === "mouse";
+    const [x, y] = pointPosition(point);
+    cursor.setAttribute("x1", String(x));
+    cursor.setAttribute("x2", String(x));
+    dot.setAttribute("cx", String(x));
+    dot.setAttribute("cy", String(y));
+    for (const series of modelSeries.values()) {
+      const [mx, my] = pointPosition([point[0], series.values[index]]);
+      series.dot.setAttribute("cx", String(mx));
+      series.dot.setAttribute("cy", String(my));
+    }
+    updateModelShares(index);
+    inspectionCount.textContent = numberFormat.format(point[1]) + " tokens";
+    inspectionDate.textContent = (pinnedPoint ? "Pinned · " : "Latest · ") + localTime(point[0]);
+    plot.setAttribute("aria-valuemin", "0");
+    plot.setAttribute("aria-valuemax", String(usagePoints.length - 1));
+    plot.setAttribute("aria-valuenow", String(index));
+    plot.setAttribute("aria-valuetext", numberFormat.format(point[1]) + " tokens at " + localTime(point[0]));
+  }
+  function nearestPoint(time) {
+    let low = 0, high = usagePoints.length - 1;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (usagePoints[middle][0] < time) low = middle + 1;
+      else high = middle;
+    }
+    return low > 0 && time - usagePoints[low - 1][0] < usagePoints[low][0] - time ? low - 1 : low;
+  }
+  function pointFromPointer(event) {
+    if (!usagePoints.length) return;
+    const rect = plot.getBoundingClientRect();
+    if (!rect.width) return;
+    const x = 640 * (event.clientX - rect.left) / rect.width;
+    const fraction = Math.max(0, Math.min(1, (x - 4) / 632));
+    inspectPoint(nearestPoint(plotDomain[0] + fraction * (plotDomain[1] - plotDomain[0])), event.pointerType);
+  }
+  function resumeLatest() {
+    pinnedPoint = null;
+    inspectPoint(usagePoints.length - 1);
+  }
+  plot.addEventListener("pointerdown", pointFromPointer);
+  plot.addEventListener("pointermove", event => {
+    if (event.pointerType === "mouse" || event.buttons) pointFromPointer(event);
+  });
+  plot.addEventListener("pointerleave", event => {
+    if (event.pointerType === "mouse" && pinnedPoint?.input === "mouse") resumeLatest();
+  });
+  plot.addEventListener("keydown", event => {
+    if (!usagePoints.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const index = Number(plot.getAttribute("aria-valuenow")) || 0;
+    inspectPoint(event.key === "Home" ? 0 : event.key === "End" ? usagePoints.length - 1
+      : index + (event.key === "ArrowLeft" ? -1 : 1), "keyboard");
+  });
+  followLatest.addEventListener("click", () => {
+    resumeLatest();
+    plot.focus({ preventScroll: true });
+  });
+  function ceilingFor(value) {
+    if (value <= 1) return 1;
+    const power = Math.pow(10, Math.floor(Math.log10(value)));
+    return Math.ceil(value / power) * power;
+  }
+  function updateUsagePanel() {
+    const group = isGrouped() && selected ? selected : "";
+    if (usageGroup !== group) {
+      usageGroup = group;
+      pinnedPoint = null;
+      usagePaintKey = "";
+    }
+    const data = usageViews?.get(group);
+    const key = group + ":" + usageVersion;
+    if (key === usagePaintKey) return;
+    usagePaintKey = key;
+    usageCharts.hidden = !data;
+    usagePeriod.hidden = !data;
+    usageNotice.hidden = false;
+    if (!data) {
+      usagePoints = [];
+      usageNotice.textContent = usageError ? "Usage history is unavailable. Retrying automatically."
+        : usageViews ? "No usage history has been recorded for this view." : "Loading usage history…";
+      return;
+    }
+    const samples = list(data.points).map((point, index) => ({ point, index }))
+      .filter(({ point: p }) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]) && p[1] >= 0)
+      .sort((a, b) => a.point[0] - b.point[0]);
+    const points = samples.map(s => s.point);
+    usagePoints = points;
+    prepareModels(data, samples);
+    const start = Number.isFinite(data.start) ? data.start : points[0]?.[0];
+    const end = Number.isFinite(data.end) ? data.end : points[points.length - 1]?.[0];
+    usagePeriod.textContent = Number.isFinite(start) && Number.isFinite(end)
+      ? "Local time · " + localTime(start) + " – " + localTime(end) : "Period unavailable";
+    const notices = [];
+    if (data.estimatedStart) notices.push("Start time estimated");
+    if (data.partial) notices.push("Partial usage");
+    if (data.missing) notices.push(numberFormat.format(data.missing)
+      + (data.missing === 1 ? " session unavailable" : " sessions unavailable"));
+    if (usageError) notices.push("Refresh failed · showing last available data");
+    if (!points.length) notices.push("No time samples available");
+    usageNotice.textContent = notices.join(" · ");
+    usageNotice.hidden = !notices.length;
+    trend.hidden = !points.length;
+    if (points.length) {
+      const first = Math.min(Number.isFinite(start) ? start : points[0][0], points[0][0]);
+      const last = Math.max(Number.isFinite(end) ? end : points[points.length - 1][0], points[points.length - 1][0]);
+      const ceiling = ceilingFor(points.reduce((max, p) => Math.max(max, p[1]), 0));
+      plotDomain = [first, Math.max(first + 1, last), ceiling];
+      const coordinates = points.map(point => pointPosition(point));
+      const path = coordinates.map(([x, y], i) => (i ? "L" : "M") + x + " " + y).join(" ");
+      line.setAttribute("d", path);
+      area.setAttribute("d", path + " L" + coordinates[coordinates.length - 1][0] + " 152 L" + coordinates[0][0] + " 152 Z");
+      drawModels();
+      [ceiling, ceiling / 2, 0].forEach((n, i) => {
+        yLabels[i].textContent = compactNumber.format(n);
+        yLabels[i].title = numberFormat.format(n) + " tokens";
+      });
+      const sameDay = new Date(first).toDateString() === new Date(last).toDateString();
+      const tick = new Intl.DateTimeFormat(undefined, sameDay
+        ? { hour: "numeric", minute: "2-digit", ...(last - first < 300000 ? { second: "2-digit" } : {}) }
+        : { month: "short", day: "numeric" });
+      [first, first + (last - first) / 2, last].forEach((t, i) => { xLabels[i].textContent = last === first && i ? "" : tick.format(t); });
+      inspectPoint(pinnedPoint ? nearestPoint(pinnedPoint.time) : points.length - 1);
+    }
+  }
+
+  function readRoute() {
+    try {
+      const hash = decodeURIComponent(location.hash.slice(1));
+      const preview = hash.endsWith("/previews");
+      return { id: preview ? hash.slice(0, -9) : hash, preview };
+    } catch (_) { return { id: "", preview: false }; }
+  }
+  const isGrouped = () => allProjects.some(p => p.group && p.owner);
+  function select(id, navigate, preview = false) {
+    selected = allProjects.some(p => p.id === id || (p.group && p.group === id)) ? id : "";
+    pendingPreview = preview && allProjects.some(p => p.id === selected);
+    if (!pendingPreview) window.scrollTo(0, 0);
     if (navigate) history.pushState(null, "", selected ? "#" + encodeURIComponent(selected) : location.pathname + location.search);
     render();
+    revealPreview();
+  }
+  function revealPreview() {
+    if (!pendingPreview) return;
+    const gallery = view.querySelector(".media-gallery");
+    if (gallery && galleryProject === selected) {
+      pendingPreview = false;
+      gallery.scrollIntoView({ block: "start" });
+    }
   }
   function renderTabs() {
-    const entries = [{ id: "", title: "Overview" }].concat(projects);
+    const grouped = isGrouped();
+    tabs.classList.toggle("grouped-tabs", grouped);
+    const entries = grouped
+      ? [{ id: "", title: "Combined" }, ...allProjects.filter(p => p.owner).map(p => ({ id: p.group, title: p.groupTitle }))]
+      : [{ id: "", title: "Overview" }, ...allProjects];
+    const tab = grouped ? allProjects.find(p => p.id === selected)?.group || selected : selected;
     const existing = new Map(Array.from(tabs.children).map((node) => [node.dataset.project, node]));
     const nodes = entries.map((project) => {
       let button = existing.get(project.id);
@@ -128,7 +452,7 @@
         button.addEventListener("click", () => select(project.id, true));
       }
       button.textContent = project.title;
-      button.setAttribute("aria-current", selected === project.id ? "page" : "false");
+      button.setAttribute("aria-current", tab === project.id ? "page" : "false");
       return button;
     });
     if (nodes.length !== tabs.children.length || nodes.some((n, i) => tabs.children[i] !== n)) tabs.replaceChildren(...nodes);
@@ -270,13 +594,13 @@
     if (amount == null) return "Cost —";
     return amount > 0 && amount < .01 ? "<$0.01" : "≈" + usd.format(amount);
   }
-  function totalTokens(thread) {
-    const { sum, missing, known, cost, partial } = summarizeUsage(thread ? [thread] : projects);
+  function totalTokens(thread, scope = projects) {
+    const { sum, missing, known, cost, partial } = summarizeUsage(thread ? [thread] : scope);
     const costText = costLabel(cost) + (partial ? " (partial)" : "");
     const amount = known || !missing ? tokenFormat.format(sum) : "—";
     const label = el("small", thread ? "thread-total" : "", amount + " tokens" + (missing ? " (partial)" : " total") + " · " + costText);
-    const scope = thread ? "for this thread and all its subagents" : "across active and inactive agents";
-    label.title = sum.toLocaleString() + " lifetime tokens " + scope +
+    const scopeDescription = thread ? "for this thread and all its subagents" : "across active and inactive agents";
+    label.title = sum.toLocaleString() + " lifetime tokens " + scopeDescription +
       (missing ? " · " + missing + " unavailable" : "") + " · " + costBasis + " " + costText;
     label.setAttribute("aria-label", label.title);
     return label;
@@ -297,13 +621,13 @@
     row.firstChild.append(el("small", "agent-activity", " · " + activity));
     return row;
   }
-  function overviewAgentList() {
-    const showAll = showAllAgents.has("overview");
+  function overviewAgentList(scope, key) {
+    const showAll = showAllAgents.has(key);
     const groups = [];
     let count = 0;
     const byStrength = (a, b) => rank(models, a.model) - rank(models, b.model)
       || rank(efforts, a.effort) - rank(efforts, b.effort) || a.task.localeCompare(b.task);
-    for (const project of projects) {
+    for (const project of scope) {
       const running = project.threadStatus === "running";
       const agents = list(project.agents);
       const active = agents.filter(a => a.status === "running");
@@ -314,7 +638,7 @@
     }
     groups.sort(byStrength);
     const tasks = el("ul", "agent-list");
-    tasks.dataset.project = "overview";
+    tasks.dataset.project = key;
     for (const group of groups) {
       const row = el("li");
       const title = el("strong", "", group.title);
@@ -343,27 +667,57 @@
     if (!groups.length) tasks.append(el("li", "agent-empty", showAll ? "No agents recorded." : "No agents running."));
     return { count, tasks };
   }
-  function activeAgents() {
+  function activeAgents(scope, key = "overview", title = "Overview") {
     const section = el("details", "active-agents panel");
-    section.dataset.key = "active-agents";
-    section.open = true;
+    section.dataset.key = "active-agents:" + key;
+    section.open = !isGrouped();
     const heading = el("summary");
-    const { count, tasks } = overviewAgentList();
-    heading.append(el("strong", "", "Active agents"), el("span", "", count),
-      totalTokens(), el("i", "chevron"));
-    const toggle = agentSwitch("overview", "Overview", () => {
-      section.lastElementChild.replaceWith(overviewAgentList().tasks);
+    const { count, tasks } = overviewAgentList(scope, key);
+    heading.append(el("strong", "", isGrouped() && title !== "Combined" ? title + " · Active agents" : "Active agents"), el("span", "", count),
+      totalTokens(null, scope), el("i", "chevron"));
+    const toggle = agentSwitch(key, title, () => {
+      section.lastElementChild.replaceWith(overviewAgentList(scope, key).tasks);
     });
     section.append(heading, el("div", "cost-note", "API estimates · Standard short-context rates · Current models"), toggle, tasks);
     return section;
   }
+  function summaries() {
+    const deck = el("section", "owner-summaries");
+    for (const owner of projects.filter(p => p.owner)) {
+      const members = projects.filter(p => p.group === owner.group && p.mode !== "tracked");
+      const rollup = progress(members.flatMap(steps));
+      const link = el("a", "owner-summary");
+      link.href = "#" + encodeURIComponent(selected ? owner.id : owner.group);
+      const title = el("div", "owner-heading");
+      title.append(el("strong", "", selected ? "Integration owner" : owner.groupTitle), badge(owner.threadStatus));
+      const numbers = el("div", "owner-numbers");
+      const previews = members.reduce((sum, p) => sum + list(p.media).length, 0);
+      const features = members.filter(p => p !== owner && list(p.objectives)[0]?.id !== "plan").length;
+      const issues = members.filter(p => p.blocker || ["failed", "blocked", "stale"].includes(milestoneStatus(p))).length;
+      numbers.append(el("b", "", rollup.count + " of " + rollup.total + " steps"), el("span", "", rollup.percent + "%"));
+      link.append(title, numbers, bar(rollup, owner.groupTitle + " steps"),
+        el("p", "", owner.blocker || owner.current || "No current task recorded"),
+        el("small", "", [features + " features",
+          previews + (previews === 1 ? " preview" : " previews"), issues ? issues + " need attention" : "",
+          selected ? "Owner details ›" : "View group ›"].filter(Boolean).join(" · ")));
+      deck.append(link);
+    }
+    return deck;
+  }
   function overview() {
     const heading = el("section", "board-summary");
     const all = progress(projects.filter(p => p.mode !== "tracked").flatMap(steps));
-    heading.append(el("h1", "", "Overview"), el("span", "", all.count + " of " + all.total + " steps"),
+    const grouped = isGrouped();
+    const title = grouped ? (selected ? projects[0].groupTitle : "Combined progress") : "Overview";
+    heading.append(el("h1", "", title), el("span", "", all.count + " of " + all.total + " steps"),
       el("strong", "", all.percent + "%"), bar(all, "Overall progress"));
     const grid = el("div", "project-list panel");
     for (const project of projects) {
+      if (grouped && project.owner && !selected) {
+        const header = el("a", "group-link", project.groupTitle + " ›");
+        header.href = "#" + encodeURIComponent(project.group);
+        grid.append(header);
+      }
       const disclosure = el("details", "project-disclosure");
       disclosure.dataset.key = "overview:" + project.id;
       const row = el("summary", "project-row");
@@ -372,9 +726,15 @@
       const info = el("span", "row-info");
       const title = referenceName(project);
       title.append(totalTokens(project));
+      const previews = list(project.media).length;
+      if (previews) {
+        const preview = el("a", "evidence", previews + (previews === 1 ? " preview" : " previews"));
+        preview.href = "#" + encodeURIComponent(project.id) + "/previews";
+        title.append(preview);
+      }
       if (project.thread) title.append(el("span", "thread-id", project.thread));
       info.append(title, el("span", "row-task", taskLabel(project, project.blocker || project.current)));
-      const latest = project.runs[0];
+      const latest = list(project.runs)[0];
       const agents = list(project.agents);
       const notes = [];
       if (project.blocker) notes.push("Blocker reported");
@@ -388,12 +748,13 @@
         if (count) notes.push(count + " subagent" + (count === 1 ? " " : "s ") + status);
       }
       if (latest && !project.integrated) {
-        const source = project.id === "integration" ? "Combined" : "Standalone";
+        const source = project.owner || project.id === "integration" ? "Combined" : "Standalone";
         notes.push(source + " run · " + latest.task + " · " + label(latest.status));
       }
       if (notes.length) info.append(el("span", "row-checks", notes.join(" · ")));
       const meter = el("span", "row-meter");
-      meter.append(el("span", "", p.count + "/" + p.total), bar(p, project.title + " progress"));
+      if (grouped && project.mode === "tracked") meter.append(el("span", "", "Monitor only"));
+      else meter.append(el("span", "", p.count + "/" + p.total), bar(p, project.title + " progress"));
       row.append(info, badge(project.threadStatus || "unknown"), meter, el("span", "row-arrow", "›"));
       const fields = el("dl", "project-fields");
       if (project.blocker) fields.append(field("Task", project.current));
@@ -413,7 +774,11 @@
       grid.append(disclosure);
     }
     if (!projects.length) grid.append(el("p", "empty-state", "No projects available yet."));
-    return [heading, activeAgents(), grid];
+    if (!grouped) return [heading, usageHost, activeAgents(projects), grid];
+    const agents = selected
+      ? activeAgents(projects, "overview:" + selected, projects[0].groupTitle)
+      : activeAgents(projects, "overview", "Combined");
+    return [heading, summaries(), usageHost, agents, grid];
   }
   function taskLabel(project, task = project.current) {
     return (project.mode === "tracked" ? "Monitor only · " : "") + (task || "No current task recorded");
@@ -421,6 +786,11 @@
   function detail(project) {
     const heading = el("section", "project-overview");
     const intro = el("div");
+    if (project.group) {
+      const back = el("a", "evidence detail-back", "‹ " + project.groupTitle + " overview");
+      back.href = "#" + encodeURIComponent(project.group);
+      intro.append(back);
+    }
     intro.append(el("h1", "", project.title), el("p", "project-note", taskLabel(project)));
     const branch = el("div", "branch");
     branch.textContent = [project.branch, project.revision].filter(Boolean).join(" · ") || "No branch recorded";
@@ -482,7 +852,8 @@
       const active = i === 0 && project.integrated;
       const entry = el("div", "run-entry");
       const link = el("a", "", active ? "Passed in integration" : "Historical integration pass");
-      link.href = "#integration";
+      const owner = allProjects.find(p => p.group && p.group === project.group && p.owner);
+      link.href = "#" + encodeURIComponent(owner ? owner.id : "integration");
       const failed = original.steps.filter(s => s.status === "failed").map(s => s.name).join(", ");
       entry.append(link, el("div", "", record.scope),
         el("div", "project-note", combined.task + " · " + combined.id + " · " + candidate.slice(0, 10)),
@@ -499,12 +870,24 @@
       const summary = el("summary", "run-heading");
       summary.append(el("span", "", run.task + " · " + run.id), badge(run.status));
       const checks = el("ul", "checklist");
+      const metrics = [];
+      if (Number.isFinite(run.elapsedSeconds)) metrics.push(run.elapsedSeconds + "s elapsed");
+      if (Number.isFinite(run.waitSeconds)) metrics.push(run.waitSeconds + "s queue wait");
+      if (run.execution) metrics.push(run.execution);
       for (const step of list(run.steps)) {
         const item = el("li", "step-row");
-        item.append(el("span", "", step.name + " · " + label(step.status)));
+        item.append(el("span", "", step.name + " · " + label(step.status)
+          + (Number.isFinite(step.seconds) ? " · " + step.seconds + "s" : "")));
         checks.append(item);
       }
-      entry.append(summary, checks);
+      for (const suite of list(run.testCounts)) {
+        metrics.push(suite.name + " · " + suite.passed + "/" + suite.total + " passed"
+          + (suite.failed ? " · " + suite.failed + " failed" : "")
+          + (suite.skipped ? " · " + suite.skipped + " skipped" : ""));
+      }
+      entry.append(summary);
+      if (metrics.length) entry.append(el("p", "project-note", metrics.join(" · ")));
+      entry.append(checks);
       rb.append(entry);
     }
     if (!list(project.runs).length) rb.append(el("p", "project-note", "No verification runs recorded."));
@@ -692,11 +1075,19 @@
   let galleryKey = "";
   let galleryNode = null;
   function render() {
+    const scope = allProjects.find(p => p.id === selected)?.group || selected;
+    if (isGrouped()) {
+      const owners = allProjects.filter(p => p.owner && (!scope || p.group === scope));
+      projects = owners.flatMap(owner => [owner, ...allProjects.filter(p => p.group === owner.group && p !== owner)]);
+    } else {
+      projects = allProjects;
+    }
     renderTabs();
     const project = projects.find((p) => p.id === selected);
     const key = JSON.stringify([selected, project || projects]);
     if (key === snapshotKey) return;
     snapshotKey = key;
+    const scroll = [window.scrollX, window.scrollY];
     const opened = new Map(Array.from(view.querySelectorAll("details"), node => [node.dataset.key, node.open]));
     const offsets = new Map(Array.from(view.querySelectorAll(".agent-list"), node => [node.dataset.project, node.scrollTop]));
     if (galleryProject !== selected) document.querySelector(".media-dialog")?.close();
@@ -721,33 +1112,56 @@
       galleryProject = "";
       galleryKey = "";
       galleryNode = null;
-      view.replaceChildren(...overview());
+      const nodes = overview();
+      if (usageHost.parentNode === view) {
+        for (const child of Array.from(view.children)) if (child !== usageHost) child.remove();
+        const index = nodes.indexOf(usageHost);
+        usageHost.before(...nodes.slice(0, index));
+        usageHost.after(...nodes.slice(index + 1));
+      } else {
+        view.replaceChildren(...nodes);
+      }
+      updateUsagePanel();
     }
     for (const node of view.querySelectorAll("details")) {
       if (opened.has(node.dataset.key)) node.open = opened.get(node.dataset.key);
     }
     for (const box of view.querySelectorAll(".agent-list")) box.scrollTop = offsets.get(box.dataset.project) || 0;
+    window.scrollTo(scroll[0], scroll[1]);
   }
   function connection() {
     const age = lastSuccess === null ? Infinity : Date.now() - lastSuccess;
     const kind = failures >= 3 || (lastSuccess === null && failures) ? "offline" : failures || age > 15000 || lastSuccess === null ? "stale" : "live";
     byId("connection-status").dataset.state = kind;
     byId("connection-label").textContent = kind.charAt(0).toUpperCase() + kind.slice(1);
-    byId("sync-clock").textContent = lastSuccess === null ? "Waiting for sync" : "Last sync at " + new Date(lastSuccess).toLocaleTimeString();
+    byId("sync-clock").textContent = metricSyncedAt === undefined ? "Metric sync unavailable on this server" :
+      metricSyncedAt === null ? "Waiting for metric sync" :
+      "Metrics synced at " + new Date(metricSyncedAt).toLocaleTimeString();
   }
-  async function poll() {
-    if (busy) return;
+  async function poll(force = false) {
+    if (busy) {
+      refreshPending = refreshPending || force === true;
+      return;
+    }
     busy = true;
     try {
-      const response = await fetch("/api/board", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      let response = await fetch(force === true ? "/api/board?sync=1" : "/api/board",
+        { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (force === true && response.status === 404) {
+        response = await fetch("/api/board", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      }
       if (!response.ok) throw new Error("Board unavailable");
       const board = await response.json();
       if (!Array.isArray(board.projects)) throw new Error("Invalid board");
-      projects = board.projects.filter((p) => p && p.mode !== "removed" && typeof p.id === "string" && p.id);
+      allProjects = board.projects.filter((p) => p && p.mode !== "removed" && typeof p.id === "string" && p.id);
       lastSuccess = Date.now();
+      const synced = Date.parse(board.metricsSyncedAt);
+      metricSyncedAt = !("metricsSyncedAt" in board) ? undefined : Number.isFinite(synced) ? synced : null;
       failures = 0;
-      if (selected && !projects.some((p) => p.id === selected)) selected = "";
+      if (selected && !allProjects.some(p => p.id === selected || (p.group && p.group === selected))) selected = "";
       render();
+      revealPreview();
+      if (force) pollUsage(true);
     } catch (_) {
       failures += 1;
       if (!lastSuccess) {
@@ -756,14 +1170,59 @@
     } finally {
       busy = false;
       connection();
+      if (refreshPending) {
+        refreshPending = false;
+        poll(true);
+      }
     }
   }
-  byId("refresh-button").addEventListener("click", poll);
-  window.addEventListener("popstate", () => select(hashId(), false));
-  window.addEventListener("hashchange", () => select(hashId(), false));
-  selected = hashId();
+  async function pollUsage(force = false) {
+    if (usageBusy) {
+      usageRefreshPending = usageRefreshPending || force === true;
+      return;
+    }
+    usageBusy = true;
+    try {
+      const response = await fetch("/api/usage", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error("Usage unavailable");
+      const data = await response.json();
+      if (!Array.isArray(data.views)) throw new Error("Invalid usage data");
+      usageViews = new Map(data.views.filter(item => item && typeof item.group === "string")
+        .map(item => [item.group, item]));
+      const names = new Set();
+      for (const view of usageViews.values()) {
+        for (const name of Object.keys(view.models || {})) names.add(name);
+        for (const name of Object.keys(view.modelPoints || {})) names.add(name);
+      }
+      for (const name of [...names].sort()) modelColor(name);
+      usageError = false;
+      usageVersion += 1;
+    } catch (_) {
+      if (!usageError) usageVersion += 1;
+      usageError = true;
+    } finally {
+      usageBusy = false;
+      if (usageHost.isConnected) updateUsagePanel();
+      if (usageRefreshPending) {
+        usageRefreshPending = false;
+        pollUsage();
+      }
+    }
+  }
+  byId("refresh-button").addEventListener("click", () => poll(true));
+  const followRoute = () => {
+    const route = readRoute();
+    select(route.id, false, route.preview);
+  };
+  window.addEventListener("popstate", followRoute);
+  window.addEventListener("hashchange", followRoute);
+  const initialRoute = readRoute();
+  selected = initialRoute.id;
+  pendingPreview = initialRoute.preview;
   render();
   poll();
-  setInterval(poll, 3000);
+  pollUsage();
+  setInterval(() => poll(), 3000);
+  setInterval(() => pollUsage(), 20000);
   setInterval(connection, 3000);
 })();

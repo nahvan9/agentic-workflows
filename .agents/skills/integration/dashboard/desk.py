@@ -1,12 +1,14 @@
 """Integration Desk. One coordinator writes a private board, browsers read a projection."""
 
 import argparse
+from collections import Counter
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from functools import lru_cache
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -32,7 +34,7 @@ MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp",
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 def project(key, title, kind):
@@ -68,8 +70,35 @@ def agent_snapshot(parser):
     return agents
 
 
+def duration(value):
+    if type(value) in (int, float) and 0 <= value <= sys.float_info.max:
+        return value
+    return None
+
+
+def verification_metrics(run, data):
+    """Optional display fields from a matched report. Never open paths from it."""
+    for key in ("elapsedSeconds", "waitSeconds"):
+        value = duration(data.get(key))
+        if value is not None:
+            run[key] = value
+    if data.get("execution") in ("Sequential", "Parallel"):
+        run["execution"] = data["execution"]
+    suites = []
+    if isinstance(data.get("testCounts"), list):
+        for suite in data["testCounts"]:
+            if not isinstance(suite, dict) or not safe_label(suite.get("name")):
+                continue
+            counts = {key: suite.get(key) for key in ("total", "passed", "failed", "skipped")}
+            if (all(type(n) is int and 0 <= n <= 2**53 - 1 for n in counts.values())
+                    and sum(counts[k] for k in ("passed", "failed", "skipped")) <= counts["total"]):
+                suites.append(dict(name=suite["name"], **counts))
+    if suites:
+        run["testCounts"] = suites
+
+
 def verification(entry, revision, *, evidence=False):
-    """Only expose step names and states. Logs alone never establish a pass."""
+    """Expose only named checks, states and optional metrics. Logs never establish a pass."""
     folder = Path(entry["folder"])
     run = dict(id=folder.name, task="Verification", status="stale", steps=[])
     if entry["revision"] != revision or not revision:
@@ -87,6 +116,7 @@ def verification(entry, revision, *, evidence=False):
         data = json.loads(raw.decode("utf-8-sig"))
         if data["id"] != folder.name or data["commit"] != revision:
             return run
+        verification_metrics(run, data)
         raw_steps = data["steps"]
         if not isinstance(raw_steps, list):
             return run
@@ -99,6 +129,9 @@ def verification(entry, revision, *, evidence=False):
                 continue
             state = state.lower() if isinstance(state, str) else "stale"
             steps.append(dict(name=name, status=state if state in STATES else "stale"))
+            seconds = duration(step.get("seconds"))
+            if seconds is not None:
+                steps[-1]["seconds"] = seconds
         state = data["status"].lower()
         if state == "passed" and (data.get("error") or data.get("failures")
                                   or not steps or len(steps) != len(raw_steps)
@@ -146,7 +179,10 @@ def combined_evidence(item, parent):
         return None
 
     def snapshot(run):
-        return {key: value for key, value in run.items() if key != "_proof"}
+        # Preserve old decisions when a report gains a richer display. The digest
+        # still covers the complete original report, including optional metrics.
+        return dict(id=run["id"], task=run["task"], status=run["status"],
+                    steps=[dict(name=step["name"], status=step["status"]) for step in run["steps"]])
 
     return dict(revision=item["revision"], candidate=parent["revision"],
                 original=snapshot(original), combined=snapshot(combined),
@@ -326,9 +362,180 @@ def session_tokens(path, size, modified):
     return None
 
 
+def safe_label(value):
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", value) else None
+
+
+def timestamp(value):
+    """Normalize RFC 3339 observations before comparing or exposing them."""
+    if not isinstance(value, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})", value):
+        return ""
+    try:
+        return datetime.fromisoformat(value).astimezone(timezone.utc).isoformat(timespec="microseconds")
+    except (ValueError, OverflowError):
+        return ""
+
+
+@lru_cache(maxsize=512)
+def activity_index(path):
+    # Each append advances this session's cursor. Retain structured observations only.
+    return Lock(), {}
+
+
+def session_activity(path, size, modified):
+    """Keep early delegations even after the owning conversation grows beyond the tail."""
+    lock, index = activity_index(path)
+    with lock:
+        return read_activity(path, size, modified, index)
+
+
+def read_activity(path, size, modified, index):
+    try:
+        with path.open("rb") as stream:
+            stat = os.fstat(stream.fileno())
+            identity = (stat.st_dev, stat.st_ino)
+            if index.get("identity") != identity or size < index["size"] or (
+                    size == index["size"] and modified != index["modified"]):
+                index.clear()
+            elif size == index["size"]:
+                return index["result"]
+            previous = index.get("result", {})
+            result = dict(previous, agents={k: v.copy() for k, v in previous.get("agents", {}).items()})
+            offset = index.get("offset", 0)
+            stream.seek(offset)
+            while stream.tell() < size:
+                line = stream.readline(min(size - stream.tell(), 1024 * 1024))
+                if not line:
+                    break
+                if not line.endswith(b"\n") and stream.tell() < size:
+                    # Skip large message bodies without buffering the entire record.
+                    while line and not line.endswith(b"\n") and stream.tell() < size:
+                        line = stream.readline(min(size - stream.tell(), 1024 * 1024))
+                    if line.endswith(b"\n"):
+                        offset = stream.tell()
+                    continue
+                if line.endswith(b"\n"):
+                    offset = stream.tell()
+                if not any(marker in line for marker in (b'"turn_context"', b'"task_started"',
+                        b'"task_complete"', b'"turn_aborted"', b'"SubAgentActivity"')):
+                    continue
+                try:
+                    event = json.loads(line)
+                    payload = event.get("payload", {})
+                    at = timestamp(event.get("timestamp"))
+                    if not at:
+                        continue
+                    if event.get("type") == "turn_context":
+                        for key in ("model", "effort"):
+                            if safe_label(payload.get(key)):
+                                result[key] = payload[key]
+                                result[key + "At"] = at
+                    if event.get("type") != "event_msg":
+                        continue
+                    kind = payload.get("type")
+                    if kind in ("task_started", "task_complete", "turn_aborted"):
+                        result["status"] = {"task_started": "running", "task_complete": "completed",
+                                            "turn_aborted": "cancelled"}[kind]
+                        result["at"] = at
+                    item = payload.get("item", {})
+                    if kind != "item_completed" or item.get("type") != "SubAgentActivity":
+                        continue
+                    agent_id, agent_path = item.get("agent_thread_id"), item.get("agent_path")
+                    if (not isinstance(agent_id, str) or not SESSION_ID.fullmatch(agent_id)
+                            or not isinstance(agent_path, str)
+                            or not re.fullmatch(r"/[A-Za-z0-9_/-]{1,79}", agent_path)
+                            or agent_path == "/root"):
+                        continue
+                    agent = result["agents"].setdefault(agent_id.lower(), {"path": agent_path})
+                    status = {"started": "running", "completed": "completed", "failed": "failed",
+                              "interrupted": "cancelled"}.get(item.get("kind"))
+                    if status:
+                        agent.update(status=status, at=at)
+                    for source, key in (("model", "model"), ("reasoning_effort", "effort")):
+                        if safe_label(item.get(source)):
+                            agent[key] = item[source]
+                except (ValueError, TypeError, AttributeError):
+                    continue
+            index.update(identity=identity, size=size, modified=modified, offset=offset, result=result)
+    except OSError:
+        return {}
+    return result
+
+
+def local_activity(session_id):
+    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+        return {}
+    try:
+        path = session_path(session_id)
+        if path:
+            stat = path.stat()
+            return session_activity(path, stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        pass
+    return {}
+
+
+def project_activity(item):
+    """Overlay observations on the board projection without writing the private board."""
+    activity = local_activity(item.get("thread"))
+    observed = bool(activity.get("status") or activity.get("model") or activity.get("effort") or activity.get("agents"))
+    status_at = timestamp(item.get("threadStatusUpdated")) or timestamp(item.get("updated"))
+    for key in ("model", "effort"):
+        context_at = timestamp(activity.get(key + "At"))
+        manual_at = timestamp(item.get(key + "Updated")) or timestamp(item.get("updated"))
+        if key in activity and context_at and (context_at > manual_at or not item.get(key)):
+            item[key] = activity[key]
+    activity_at = timestamp(activity.get("at"))
+    if (activity_at and (not status_at or activity_at > status_at)
+            and item.get("threadStatus") not in ("blocked", "failed", "completed")):
+        item["threadStatus"] = "running" if activity["status"] == "running" else "idle"
+    agents = item.setdefault("agents", [])
+    snapshot_at = timestamp(item.get("agentsUpdated"))
+    delegations = activity.get("agents", {})
+    path_counts = Counter(entry["path"].lower() for entry in delegations.values())
+    by_id = {agent["id"].lower(): agent for agent in agents}
+    for agent_id, observation in delegations.items():
+        observed_at = timestamp(observation.get("at"))
+        agent = by_id.get(agent_id)
+        path = observation["path"].lower()
+        if agent is None and path_counts[path] == 1:
+            agent = by_id.get(path)
+            if agent is not None:
+                # Resolving identity does not let an old status replace a newer manual one.
+                agent["id"] = agent_id
+        baseline = (snapshot_at or timestamp(item.get("updated"))) if agent is not None else ""
+        child = local_activity(agent_id)
+        observed = observed or bool(child.get("status") or child.get("model") or child.get("effort"))
+        child_at = timestamp(child.get("at"))
+        latest = max(observed_at, child_at, timestamp(child.get("modelAt")), timestamp(child.get("effortAt")))
+        if not latest or (baseline and latest <= baseline):
+            continue
+        if agent is None:
+            name = observation["path"].rsplit("/", 1)[-1]
+            agent = dict(name=name.replace("_", " ").title(), task="Subagent", status="unknown")
+            agents.append(agent)
+        agent["id"] = agent_id
+        for key in ("status", "model", "effort"):
+            if key in observation and observed_at and (not baseline or observed_at > baseline):
+                agent[key] = observation[key]
+        for key in ("model", "effort"):
+            child_context = timestamp(child.get(key + "At"))
+            if (key in child and child_context and (not baseline or child_context > baseline)
+                    and (key not in observation or child_context >= observed_at)):
+                agent[key] = child[key]
+        if ("status" in child and child_at and child_at >= observed_at
+                and (not baseline or child_at > baseline)):
+            agent["status"] = child["status"]
+        at = latest
+        if at:
+            item["agentsUpdated"] = max(timestamp(item.get("agentsUpdated")), at)
+    return observed
+
+
 def add_live_tokens(target, session_id):
     if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
-        return  # Keep explicitly supplied sample values for non-session IDs.
+        return False  # Keep explicitly supplied sample values for non-session IDs.
     target.pop("tokens", None)
     target.pop("costUsd", None)
     try:
@@ -341,8 +548,10 @@ def add_live_tokens(target, session_id):
                 cost = estimate_cost(usage, target.get("model"))
                 if cost is not None:
                     target["costUsd"] = cost
+                return True
     except OSError:
         pass
+    return False
 
 
 def public_board(path):
@@ -360,13 +569,295 @@ def public_board(path):
             item["integrated"] = True
         for record in history:
             record["evidence"].pop("digests", None)
+    observed = False
     for item in projects:
         for run in item["runs"]:
             run.pop("_proof", None)
-        add_live_tokens(item, item.get("thread"))
+        observed |= any("testCounts" in run or "elapsedSeconds" in run for run in item["runs"])
+        observed |= project_activity(item)
+        observed |= add_live_tokens(item, item.get("thread"))
         for agent in item.get("agents", []):
-            add_live_tokens(agent, agent.get("id"))
-    return {"projects": projects}
+            observed |= add_live_tokens(agent, agent.get("id"))
+    return {"projects": projects, "metricsAvailable": observed}
+
+
+def clear_metric_caches():
+    with _session_lock:
+        _session_paths.clear()
+    session_tokens.cache_clear()
+    activity_index.cache_clear()
+
+
+class MetricProjection:
+    """Collect metrics on a schedule and on demand for all dashboard clients."""
+
+    def __init__(self, board):
+        self.board = board
+        self.lock = Lock()
+        self.snapshot = None
+        self.board_version = None
+        self.checked_at = float("-inf")
+        self.synced_at = None
+
+    def read(self, force=False):
+        with self.lock:
+            version = self.board.stat().st_mtime_ns
+            # An attached report can change independently of the board. Revalidate
+            # evidence on every poll while a run is attached.
+            if (force or self.snapshot is None or version != self.board_version
+                    or any(p.get("runs") for p in self.snapshot["projects"])
+                    or time.monotonic() - self.checked_at >= 10):
+                if force:
+                    # A manual refresh rereads the metric sources even if their
+                    # file metadata is unchanged.
+                    clear_metric_caches()
+                snapshot = public_board(self.board)
+                self.snapshot = snapshot
+                self.board_version = version
+                self.checked_at = time.monotonic()
+                if snapshot["metricsAvailable"]:
+                    self.synced_at = now()
+            return dict(self.snapshot, metricsSyncedAt=self.synced_at)
+
+
+def milliseconds(value):
+    stamp = timestamp(value)
+    if stamp:
+        return (datetime.fromisoformat(stamp) - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(milliseconds=1)
+    return None
+
+
+class TokenHistory:
+    """Keep numeric increments and model IDs only. Resume at the last complete JSONL record."""
+
+    def __init__(self):
+        self.offset = self.total = 0
+        self.identity = None
+        self.model = "Unknown"
+        self.starts = []
+        self.samples = []
+        self.partial = False
+
+    def update(self, path):
+        with path.open("rb") as stream:
+            stat = os.fstat(stream.fileno())
+            identity = (stat.st_dev, stat.st_ino)
+            if self.identity != identity or stat.st_size < self.offset:
+                self.__init__()
+                self.identity = identity
+            stream.seek(self.offset)
+            while stream.tell() < stat.st_size:
+                line = stream.readline(1024 * 1024)
+                if not line.endswith(b"\n"):
+                    # Ignore oversized message bodies, but retry incomplete writes next time.
+                    while line and not line.endswith(b"\n"):
+                        line = stream.readline(1024 * 1024)
+                    if not line:
+                        break
+                    self.offset = stream.tell()
+                    continue
+                self.offset = stream.tell()
+                if not any(tag in line for tag in (b'"token_count"', b'"turn_context"', b'"task_started"')):
+                    continue
+                try:
+                    event = json.loads(line)
+                    payload = event["payload"]
+                    if event["type"] == "turn_context":
+                        self.model = safe_label(payload.get("model")) or "Unknown"
+                    elif event["type"] == "event_msg" and payload.get("type") == "task_started":
+                        at = milliseconds(event.get("timestamp"))
+                        if at is not None:
+                            self.starts.append(at)
+                    elif event["type"] == "event_msg" and payload.get("type") == "token_count":
+                        info = payload.get("info")
+                        if not info:
+                            continue
+                        total = info["total_token_usage"]["total_tokens"]
+                        at = milliseconds(event.get("timestamp"))
+                        if type(total) is not int or total < self.total or at is None:
+                            self.partial = True
+                            continue
+                        if total > self.total:
+                            self.samples.append((at, total - self.total, self.model))
+                            self.total = total
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    self.partial = True
+
+
+def integration_start(owner, history):
+    # Older boards have no immutable start. Find the owner's turn containing the earliest board event.
+    anchor = milliseconds(owner.get("startedAt"))
+    if anchor is not None:
+        return anchor
+    anchor = min((t for event in owner.get("events", []) if (t := milliseconds(event.get("at"))) is not None),
+                 default=milliseconds(owner.get("updated")))
+    if anchor is not None and history:
+        return max((t for t in history.starts if t <= anchor), default=anchor)
+    return anchor
+
+
+def usage_ids(item):
+    yield (item.get("thread") or "").lower()
+    for agent in item.get("agents", []):
+        yield (agent.get("id") or "").lower()
+
+
+def usage_view(group, members, histories, end):
+    # Apply the earliest participating board's cutoff once per UUID.
+    starts = [start for start, _ in members if start is not None]
+    start = min(starts, default=None)
+    sessions = {}
+    missing = set()
+    models, buckets = {}, {}
+    partial = len(starts) != len(members)
+    width = max(1000, math.ceil((end - start) / 240)) if start is not None else 1000
+    for since, projects in members:
+        for item in projects:
+            for uid in usage_ids(item):
+                if uid not in histories or not histories[uid].samples:
+                    missing.add(uid if SESSION_ID.fullmatch(uid) else (item["id"], uid))
+                elif since is not None:
+                    sessions[uid] = min(since, sessions.get(uid, since))
+    for uid, since in sessions.items():
+        history = histories[uid]
+        partial |= history.partial
+        for at, delta, model in history.samples:
+            if since <= at <= end:
+                bucket = min(end, start + ((at - start) // width + 1) * width)
+                increments = buckets.setdefault(bucket, {})
+                increments[model] = increments.get(model, 0) + delta
+                models.setdefault(model, 0)
+    points = []
+    model_points = {model: [] for model in models}
+
+    def record(at):
+        points.append([at, sum(models.values())])
+        for model, count in models.items():
+            model_points[model].append(count)
+
+    if sessions:
+        record(start)
+        for at, increments in sorted(buckets.items()):
+            # Preserve flat periods without interpolating usage throughout an idle gap.
+            if at - points[-1][0] > width:
+                record(at - width)
+            for model, delta in increments.items():
+                models[model] += delta
+            record(at)
+        if end > points[-1][0]:
+            record(end)
+    estimated = any(milliseconds(p.get("startedAt")) is None for _, rows in members for p in rows if p.get("owner") or p["id"] == "integration")
+    return dict(group=group, start=start, end=end, points=points, models=models, modelPoints=model_points, missing=len(missing),
+                partial=bool(missing or partial), estimatedStart=estimated)
+
+
+class Usage:
+    """Collect on demand independently of normal board polling and deduplicate across boards."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.histories = {}
+
+    def clear(self):
+        with self.lock:
+            self.histories.clear()
+
+    def read(self, projects):
+        with self.lock:
+            groups, ids = {}, set()
+            for item in projects:
+                if item.get("mode") == "tracked":
+                    continue
+                group = item.get("group", "")
+                groups.setdefault(group, []).append(item)
+                ids.update(uid for uid in usage_ids(item) if SESSION_ID.fullmatch(uid))
+            active = {}
+            for uid in ids:
+                try:
+                    path = session_path(uid)
+                    if path is not None:
+                        history = self.histories.get(uid) or TokenHistory()
+                        history.update(path)
+                        active[uid] = history
+                except OSError:
+                    continue
+            self.histories = active
+            end = int(time.time() * 1000)
+            members = {}
+            for group, rows in groups.items():
+                owner = next((p for p in rows if p.get("owner") or p["id"] == "integration"), None)
+                if owner is None:
+                    raise ValueError("Missing integration owner")
+                since = integration_start(owner, active.get((owner.get("thread") or "").lower()))
+                members[group] = (since, rows)
+            views = [usage_view("", list(members.values()), active, end)]
+            views.extend(usage_view(group, [member], active, end) for group, member in members.items() if group)
+            return {"views": views}
+
+
+def owner_group(projects):
+    owners = [p.get("thread") for p in projects if p["id"] == "integration" and p.get("mode") != "removed"]
+    if len(owners) != 1 or not SESSION_ID.fullmatch(owners[0] or ""):
+        raise ValueError("Each combined board needs its integration owner's thread UUID")
+    return "board-" + owners[0].lower()
+
+
+class Dashboard:
+    """Share the same projections across listeners. Each source retains its own evidence and media."""
+
+    def __init__(self, path, title=None, others=()):
+        self.usage = Usage()
+        self.sources = {}
+        if not others:
+            if title is not None:
+                raise ValueError("--title requires --with-board")
+            if not any(p["id"] == "integration" for p in read(path)):
+                raise ValueError("Choose an Integration Desk board")
+            self.sources[None] = (None, MetricProjection(path))
+            return
+        titles = set()
+        for label, board in [(title, path), *others]:
+            label = (label or "").strip()
+            if not label or label.casefold() in titles:
+                raise ValueError("Give the first board a --title and each board a distinct display name")
+            titles.add(label.casefold())
+            board = Path(board).resolve()
+            group = owner_group(read(board))
+            if group in self.sources:
+                raise ValueError("Choose different integration owners")
+            self.sources[group] = (label, MetricProjection(board))
+
+    def read(self, force=False):
+        if force:
+            self.usage.clear()
+        if None in self.sources:
+            return self.sources[None][1].read(force)
+        rows, times = [], []
+        for group, (title, source) in self.sources.items():
+            snapshot = source.read(force)
+            if owner_group(snapshot["projects"]) != group:
+                raise ValueError("Integration owner changed")
+            if snapshot["metricsSyncedAt"]:
+                times.append(snapshot["metricsSyncedAt"])
+            for item in snapshot["projects"]:
+                owner = item["id"] == "integration"
+                rows.append(dict(item, id=group + ":" + item["id"], owner=owner, group=group,
+                                 groupTitle=title, title=title if owner else item["title"]))
+        return dict(projects=rows, metricsAvailable=bool(times), metricsSyncedAt=min(times, default=None))
+
+    def media_path(self, name):
+        # Recheck current membership even when the displayed snapshot is cached.
+        for group, (_, source) in self.sources.items():
+            board = source.board
+            projects = read(board)
+            if group and owner_group(projects) != group:
+                continue
+            if any(m["id"] == name for p in projects if p.get("mode") != "removed"
+                   for m in p.get("media", [])):
+                file = media_folder(board) / name
+                if file.resolve() == file and file.is_file():
+                    return file
+        return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -374,17 +865,14 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def media(self, name):
-        board = self.server.board
-        file = media_folder(board) / name
-        if not re.fullmatch(r"[0-9a-f]{64}\.[a-z0-9]+", name) or file.suffix not in MEDIA:
+        if not re.fullmatch(r"[0-9a-f]{64}\.[a-z0-9]+", name) or Path(name).suffix not in MEDIA:
             return self.send_error(404)
         try:
-            allowed = any(m["id"] == name for p in read(board) if p.get("mode") != "removed"
-                          for m in p.get("media", []))
-            if not allowed or file.resolve() != file or not file.is_file():
+            file = self.server.dashboard.media_path(name)
+            if not file:
                 return self.send_error(404)
             stream = file.open("rb")
-        except (OSError, ValueError):
+        except (OSError, ValueError, KeyError, TypeError):
             return self.send_error(404)
         with stream:
             size = stream.seek(0, 2)
@@ -429,11 +917,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path.startswith("/media/"):
             return self.media(self.path[7:])
-        if self.path == "/api/board":
+        if self.path in ("/api/board", "/api/board?sync=1", "/api/usage"):
             mime = "application/json"
             try:
-                body = json.dumps(public_board(self.server.board)).encode()
-            except (OSError, ValueError):
+                dashboard = self.server.dashboard
+                data = dashboard.read(force=self.path.endswith("?sync=1"))
+                if self.path == "/api/usage":
+                    data = dashboard.usage.read(data["projects"])
+                body = json.dumps(data).encode()
+            except (OSError, ValueError, KeyError, TypeError):
                 return self.send_error(503)
         elif self.path in FILES:
             filename, mime = FILES[self.path]
@@ -453,9 +945,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def listener(stack, board, owner=None):
-    server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Handler))
-    server.board = board
+def listener(stack, dashboard, owner=None, port=0):
+    server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", port), Handler))
+    server.dashboard = dashboard
     server.owner = owner
     server.hosts = {f"127.0.0.1:{server.server_port}"}
     return server
@@ -490,7 +982,7 @@ def serve_port(config):
     raise ValueError("Dashboard HTTPS ports are already in use")
 
 
-def private_link(stack, board):
+def private_link(stack, dashboard):
     status = tailscale_json("status")
     if status.get("BackendState") != "Running":
         raise ValueError("Connect Tailscale first")
@@ -504,7 +996,7 @@ def private_link(stack, board):
         raise ValueError("A user-owned device with MagicDNS is required")
     port = serve_port(tailscale_json("serve", "status"))
     # A separate loopback listener requires Serve identity even if the proxy rewrites Host.
-    proxy = listener(stack, board, owner)
+    proxy = listener(stack, dashboard, owner)
     proxy.hosts.update({domain, domain + ":" + port})
     Thread(target=proxy.serve_forever, daemon=True).start()
     stack.callback(proxy.shutdown)
@@ -514,6 +1006,19 @@ def private_link(stack, board):
     stack.callback(process.terminate)
 
 
+def update_integration_step(steps, index, status, note):
+    """Keep integration milestones in order and reopen dependent milestones."""
+    complete = ("passed", "reused")
+    if status in (*complete, "running") and any(s["status"] not in complete for s in steps[:index]):
+        raise ValueError("Complete earlier integration milestones first")
+    previous = steps[index]["status"]
+    if previous not in complete or status not in complete:
+        for later in steps[index + 1:]:
+            if later["status"] in (*complete, "running"):
+                later.update(status="stale", note="Recheck after the earlier milestone")
+    steps[index].update(status=status, note=note)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("board", type=Path)
@@ -521,6 +1026,10 @@ def main():
     commands.add_parser("init")
     serve = commands.add_parser("serve")
     serve.add_argument("--tailscale", action="store_true", help="Share privately with the PC owner's Tailscale account")
+    serve.add_argument("--title", help="Display name for the first board in a combined view")
+    serve.add_argument("--with-board", action="append", nargs=2, metavar=("TITLE", "PATH"),
+                       help="Include another owner's board read-only (repeatable)")
+    serve.add_argument("--port", type=int, default=0, help="Reuse a local port when reopening the dashboard")
     add = commands.add_parser("add")
     add.add_argument("key")
     add.add_argument("title")
@@ -557,23 +1066,31 @@ def main():
     if args.action == "init":
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("x", encoding="utf-8") as out:
-            json.dump([project("integration", "Combined integration", "integration")], out)
+            owner = project("integration", "Combined integration", "integration")
+            owner["startedAt"] = owner["updated"]
+            json.dump([owner], out)
         return
-    projects = read(path)
     if args.action == "serve":
+        if not 0 <= args.port <= 65535:
+            parser.error("Choose a local port between 0 and 65535")
+        try:
+            dashboard = Dashboard(path, args.title, args.with_board)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            parser.error(str(error))
         with ExitStack() as stack:
-            server = listener(stack, path)
+            server = listener(stack, dashboard, port=args.port)
             print(f"http://127.0.0.1:{server.server_port}/", flush=True)
             try:
                 if args.tailscale:
                     try:
-                        private_link(stack, path)
+                        private_link(stack, dashboard)
                     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
                         print(f"Local dashboard only. Tailscale unavailable: {error}", flush=True)
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
         return
+    projects = read(path)
     item = next((p for p in projects if p["id"] == args.key), None)
     if getattr(args, "thread", None) and any(p is not item and p["thread"] == str(args.thread) for p in projects):
         parser.error("Thread already registered. Update its existing entry.")
@@ -626,11 +1143,12 @@ def main():
                     item.pop("media", None)
                 item.pop("agents", None)
                 item.pop("agentsUpdated", None)
-                for field in ("threadStatus", "model", "effort"):
+                for field in ("threadStatus", "threadStatusUpdated", "model", "effort", "modelUpdated", "effortUpdated"):
                     item.pop(field, None)
             item["thread"] = str(args.thread)
         if args.thread_status:
             item["threadStatus"] = args.thread_status
+            item["threadStatusUpdated"] = now()
         if args.agents:
             item["agents"] = agent_snapshot(parser)
             item["agentsUpdated"] = now()
@@ -638,10 +1156,18 @@ def main():
             value = getattr(args, field)
             if value is not None:
                 item[field] = value
+                if field in ("model", "effort"):
+                    item[field + "Updated"] = now()
         if args.step is not None or args.status or args.note:
             if not args.status or not args.step or not 1 <= args.step <= len(steps):
                 parser.error(f"Specify --step 1..{len(steps)} and --status")
-            steps[args.step - 1].update(status=args.status, note=args.note or "")
+            if args.key == "integration":
+                try:
+                    update_integration_step(steps, args.step - 1, args.status, args.note or "")
+                except ValueError as error:
+                    parser.error(str(error))
+            else:
+                steps[args.step - 1].update(status=args.status, note=args.note or "")
         if args.run:
             folder = args.run.resolve()
             if not item["revision"] or not folder.is_dir() or not re.fullmatch(
