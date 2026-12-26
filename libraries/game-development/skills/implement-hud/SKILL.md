@@ -21,4 +21,6 @@ Check entry, briefing, pause, settings, restart, results, and re-entry through a
 
 For a reveal that requires fresh confirmation, hold the opening control through the entire animation. Wait for the screen to become interactive, then release and press again. Check that the held input cannot skip the reveal, the new press advances exactly once and the same press cannot trigger gameplay underneath. Repeat with each supported input method.
 
+When retiring a feedback setting, check defaults and older saved values. Preserve independent display settings. For miss indicators, verify that feedback appears on a miss and clears on successful interaction in each affected shared HUD.
+
 Compare the changed screen with another consumer of the shared components. Confirm stale labels, callbacks, and focus do not survive navigation.

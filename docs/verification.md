@@ -22,6 +22,14 @@ Start with a list of required behaviors and technical checks. Save time by avoid
 3. Before launching expensive work, record each required step, its reason, inputs and expected evidence. Mark it **run**, **reuse** with original ID or **blocked** with reason. Recheck the plan at launch. Compare actual results with the plan at handoff.
 4. Go directly to the required combined check on a stable candidate when it already includes lower tiers. A combined feature set still needs evidence for its interactions. Preserve any mandatory fresh CI or release runs.
 
+## Focus a small change
+
+Review the full diff against the last verified base. Use a focused settings or cosmetic check to finish a change only when project policy supports it and the whole change stays within that scope. Preview the runner's selection when available. Name the affected cases, including tests in partial classes or fixtures, and confirm they actually ran.
+
+For settings, check apply and persistence behavior with defaults and older saved values. For cosmetic changes, review the affected visuals at supported sizes. Broaden coverage when a change affects input, focus, navigation, simulation, save formats, permissions or network behavior, or when the impact is uncertain. Preserve all mandatory platform and release checks.
+
+After an isolated test correction, rerun the affected cases and consumers of any changed helper. Keep the original failure and retry results. Leave unrelated or broader checks open until their required coverage passes.
+
 ## Keep tests focused
 
 Check which failure each new case detects. For example, if three screens use the same export dialog, cover escaping and column order in the shared exporter. Verify each distinct screen binding supplies the intended selection. Add a combination of screen, format and platform only where their interaction matters or coverage is required.

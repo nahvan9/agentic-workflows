@@ -11,7 +11,7 @@ Keep quick decisions and tightly coupled edits with one owner. Split work where 
 
 1. Inspect project instructions, `git worktree list`, `git status --short --branch`, base and tip in the relevant checkouts. Preserve edits. Distinguish a subagent sharing a checkout from a separate sidebar chat with its own worktree. Only contact authorized threads.
 2. Record the owner, permitted files, checkout, branch, base, dependencies, expected evidence, committer and stop point for each outcome. Separate simultaneous feature writers by worktree. In a shared checkout give agents disjoint files and reserve index and branch operations for one owner. Assign one writer for each shared file across the team.
-3. Apply the project's model and effort settings per role. Report unavailable required settings. Reuse compatible agents for follow-ups. Keep independent reviewers separate from authors. Agree on further delegation with the coordinator to avoid duplicate assignments.
+3. Apply the project's model and effort settings per role, using its documented provider mapping where available. Record the actual settings. Report unavailable required settings and obtain authorization before substituting. Reuse compatible agents for follow-ups. Keep independent reviewers separate from authors. Agree on further delegation with the coordinator to avoid duplicate assignments.
 4. Start ready owners together. Work on unassigned dependencies or wait for notifications. Intervene for changed scope, conflicts, missing decisions or blockers. Avoid duplicating an owner's investigation.
 
 ## Revise a shared contract

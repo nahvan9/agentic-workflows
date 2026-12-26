@@ -15,6 +15,12 @@ Read the target project's instructions, CI configuration and scripts. Confirm co
 | Feature or shared contract | Exercise the changed behavior, regressions, reference consumers and supported compatibility paths. Check that intended tests actually ran. |
 | Combined candidate | Run the project's required combined checks against the clean exact candidate and verify any deliverable and its identity. |
 
+## Scope focused checks
+
+Review the full diff against the last verified base. Where project policy allows, focused settings or cosmetic checks can finish an isolated change after selection is previewed where supported and affected cases are named and executed, including cases in partial classes or fixtures. Check settings persistence and older values, and review changed visuals at supported sizes. Broaden for behavior outside the isolated scope or uncertain impact. Preserve mandatory checks.
+
+After an isolated test correction, rerun affected cases and consumers of changed helpers. Retain the original failure, retry and outstanding broader checks.
+
 ## Decide whether to add a test
 
 Find the closest existing scenario. Would it catch the defect or fail if the feature disappeared? If so, run it. For a gap, prefer a focused assertion where the relevant state already exists. Explain the distinct failure each new case or parameter row catches. Preserve independent setup for unrelated scenarios and all required platform coverage.

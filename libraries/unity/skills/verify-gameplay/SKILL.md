@@ -18,6 +18,10 @@ Inspect the changed paths and behavior, comparison base, target and project test
 
 A focused filter establishes only that selection. Check each intended case was discovered, eligible and executed. Validate test discovery independently for Editor and player, including parameterized cases. Use broader coverage for uncertain scope, shared systems and behavior inside presentation files. Verify the clean combined candidate through the project's distribution checks. Keep only matching artifacts and checksums in delivery.
 
+For an isolated settings or cosmetic change, use focused coverage to finish only if project policy permits it. Review the whole diff against the last verified base and preview selection where supported. Name affected cases, including partial classes or fixtures, and check discovery and execution in each required platform. Check settings persistence and older values, and review changed visuals at supported sizes. Broaden for gameplay, input, focus, save-format, network or uncertain changes.
+
+After a test-only correction, rerun affected methods and shared fixture consumers. Preserve the original failure and any outstanding broader checks.
+
 ## Make live checks repeatable
 
 Check the scope of player-only categories, including every partial definition of a fixture. Keep pure checks out of expensive player fixtures. If the runner schedules whole methods, split independent expensive routes into separate methods and confirm each route still runs once.
