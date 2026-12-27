@@ -65,6 +65,10 @@ For uneven partitions, estimate group cost using the median of recent matching c
 
 **Example.** Worker A needs 40 seconds of setup and B is ready immediately. Groups take 60, 45, 30 and 15 seconds. B takes 60, A takes 45, B takes 30 and A takes 15. Predicted finishes are 100 and 90 seconds. If another independent build takes 130 seconds, improving these groups alone cannot reduce the batch below 130 seconds.
 
+When memory limits concurrency, cap simultaneous workers and queue excess work without dropping required cases. Record the cap and observed peak. Include setup and background steps that run alongside the suites. Account separately for other checkouts and child processes within each worker.
+
+For a release pipeline, finish required workers, reconcile results, confirm cleanup and recheck inputs before packaging. Exercise the coordinator with disposable workers and a small test archive. Check that a failed worker, cleanup error or input change prevents publication. With partial reuse, confirm only uncovered steps run and the reported digest matches the archive actually tested.
+
 ## Validate what the user experiences
 
 Map each acceptance criterion to one representative scenario. Combine compatible observations in a single walkthrough. Include recovery from the most consequential mistake and a reference consumer for shared changes. Use automation to set up repeatable states when appropriate. For unaided discovery or first-use behavior, start from the real entry point without hints. Preserve the distinction between scripted completion and a person's judgment.

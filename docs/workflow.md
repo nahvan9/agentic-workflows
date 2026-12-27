@@ -79,7 +79,9 @@ After committing, inspect `git show -s --format="%H %T %P" HEAD` for the commit,
 
 ## 5. Assemble and verify the batch
 
-For one feature, the batch may be a single tip. For integration, freeze the list of base, dependency and feature revisions. Confirm each handoff against Git. Combine in dependency order, resolve shared wiring centrally and apply the same staged review gate to every merge commit. Use a merge method that pauses before creating a commit where review is required. A fast-forward creates no commit but still requires authority to move the ref.
+For one feature, the batch may be a single tip. For integration, freeze the list of base, dependency and feature revisions. Confirm each handoff against Git. Combine in dependency order, resolve shared wiring centrally and apply the same staged review gate to every merge commit. Use a merge method that pauses before creating a commit where review is required. A fast-forward creates no commit but still requires authority to move the ref. For linear history, [check the entire incoming range](../.agents/skills/integration/SKILL.md#monitor-and-combine) for merge commits.
+
+Finish any authorized history edits before release verification. For a tagged release, record the exact passing commit, artifact digest and run ID together. When authorized, tag that commit and confirm the published tag resolves to it. If promotion is required, check that the refreshed destination contains it. Keep published release tags fixed and give a replacement build a distinct identity.
 
 **Verification asks whether the candidate meets its technical requirements.** Before delivery or push, use [verify-change](../.agents/skills/verify-change/SKILL.md) on the clean, exact batch. Select required checks from project policy and risk. Include regressions, affected consumers, integration behavior and deliverable identity. Keep the checkout stable during the run. Record commands, environment, discovered and executed coverage, failures, omissions and original evidence.
 
