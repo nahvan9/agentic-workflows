@@ -9,6 +9,9 @@
     return node;
   };
   const list = (value) => Array.isArray(value) ? value : [];
+  // Agent paths are local to their parent. Session UUIDs are global.
+  const agentId = (project, agent) => agent.id.startsWith("/")
+    ? project.id + ":" + agent.id : agent.id.toLowerCase();
   const hasTokens = agent => Number.isSafeInteger(agent.tokens) && agent.tokens >= 0;
   const hasCost = agent => Number.isFinite(agent.costUsd) && agent.costUsd >= 0;
   function summarizeUsage(rows) {
@@ -27,9 +30,7 @@
     for (const project of rows) {
       record(project.thread?.toLowerCase() || project, project);
       for (const agent of list(project.agents)) {
-        // Canonical agent paths are local to a parent. Thread UUIDs are global.
-        const id = agent.id.startsWith("/") ? project.id + ":" + agent.id : agent.id.toLowerCase();
-        record(id, agent);
+        record(agentId(project, agent), agent);
       }
     }
     let sum = 0, missing = 0, priced = 0, cost = 0;
@@ -46,6 +47,32 @@
     }
     return { sum, missing, known: usage.size - missing, cost: priced ? cost : null, partial: priced > 0 && priced < usage.size };
   }
+  function activityGroups(scope, showAll) {
+    const groups = [];
+    const threads = new Set(scope.map(p => p.thread?.toLowerCase()).filter(Boolean));
+    const seen = new Set();
+    let count = 0;
+    for (const project of scope) {
+      // A manual status can represent a non-Codex session without a UUID.
+      const thread = project.thread?.toLowerCase() || (project.threadStatus && project);
+      const parent = !!thread && !seen.has(thread);
+      if (parent) seen.add(thread);
+      const running = parent && project.threadStatus === "running";
+      const agents = list(project.agents).filter(agent => {
+        const id = agentId(project, agent);
+        if (threads.has(id) || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      const active = agents.filter(a => a.status === "running");
+      count += Number(running) + active.length;
+      const children = showAll ? agents : active;
+      const showParent = showAll ? parent : running;
+      if (!showParent && !children.length) continue;
+      groups.push({ ...project, task: project.current || project.title, showParent, children });
+    }
+    return { groups, count, total: seen.size };
+  }
   function dashboardBrand(rows) {
     const owners = rows.filter(row => row.id === "integration" || row.owner);
     const names = new Set(owners.map(owner => owner.projectName));
@@ -58,7 +85,7 @@
     return { project, task, icon };
   }
   if (typeof document === "undefined" && typeof module !== "undefined" && module.exports) {
-    module.exports = { summarizeUsage, dashboardBrand };
+    module.exports = { summarizeUsage, dashboardBrand, activityGroups };
     return;
   }
 
@@ -558,6 +585,14 @@
     });
     return toggle;
   }
+  function activityCount(active, total) {
+    const ratio = el("span", "agent-count");
+    ratio.title = active + " active out of " + total + " sessions";
+    ratio.setAttribute("role", "img");
+    ratio.setAttribute("aria-label", ratio.title);
+    ratio.append(el("span", "count-active", active), " / ", el("span", "count-total", total));
+    return ratio;
+  }
   function agentList(project, agents) {
     const section = el("section", "agents");
     const header = el("div", "agents-heading");
@@ -566,7 +601,9 @@
       filter();
       box.scrollTop = 0;
     });
-    header.append(el("strong", "", "Subagents · " + running + " running"), toggle,
+    const title = el("strong", "", "Subagents · Active ");
+    title.append(activityCount(running, agents.length));
+    header.append(title, toggle,
       el("span", "agents-updated", "Updated " + date(project.agentsUpdated)));
     const box = el("div", "agent-list");
     box.dataset.project = project.id;
@@ -656,19 +693,10 @@
   }
   function overviewAgentList(scope, key) {
     const showAll = showAllAgents.has(key);
-    const groups = [];
-    let count = 0;
+    const { groups, count, total } = activityGroups(scope, showAll);
     const byStrength = (a, b) => rank(models, a.model) - rank(models, b.model)
       || rank(efforts, a.effort) - rank(efforts, b.effort) || a.task.localeCompare(b.task);
-    for (const project of scope) {
-      const running = project.threadStatus === "running";
-      const agents = list(project.agents);
-      const active = agents.filter(a => a.status === "running");
-      if (!showAll && !running && !active.length) continue;
-      count += Number(running) + active.length;
-      const children = (showAll ? [...agents] : active).sort(byStrength);
-      groups.push({ ...project, task: project.current || project.title, running, children });
-    }
+    for (const group of groups) group.children.sort(byStrength);
     groups.sort(byStrength);
     const tasks = el("ul", "agent-list");
     tasks.dataset.project = key;
@@ -676,7 +704,7 @@
       const row = el("li");
       const title = el("strong", "", group.title);
       const total = totalTokens(group);
-      if (group.running || showAll) {
+      if (group.showParent) {
         const task = group.title === group.task ? "" : " · " + group.task;
         const parent = activeRow({ ...group, task }, group.threadStatus);
         parent.firstChild.prepend(title, total);
@@ -698,15 +726,15 @@
       tasks.append(row);
     }
     if (!groups.length) tasks.append(el("li", "agent-empty", showAll ? "No agents recorded." : "No agents running."));
-    return { count, tasks };
+    return { count, total, tasks };
   }
   function activeAgents(scope, key = "overview", title = "Overview") {
     const section = el("details", "active-agents panel");
     section.dataset.key = "active-agents:" + key;
     section.open = !isGrouped();
     const heading = el("summary");
-    const { count, tasks } = overviewAgentList(scope, key);
-    heading.append(el("strong", "", isGrouped() && title !== "Combined" ? title + " · Active agents" : "Active agents"), el("span", "", count),
+    const { count, total, tasks } = overviewAgentList(scope, key);
+    heading.append(el("strong", "", isGrouped() && title !== "Combined" ? title + " · Active" : "Active"), activityCount(count, total),
       totalTokens(null, scope), el("i", "chevron"));
     const toggle = agentSwitch(key, title, () => {
       section.lastElementChild.replaceWith(overviewAgentList(scope, key).tasks);
@@ -1198,8 +1226,10 @@
     }
     busy = true;
     try {
+      // A cold scan of a large session history can outlast an ordinary poll.
+      const timeout = force === true || lastSuccess === null ? 45000 : 8000;
       let response = await fetch(force === true ? "/api/board?sync=1" : "/api/board",
-        { cache: "no-store", signal: AbortSignal.timeout(8000) });
+        { cache: "no-store", signal: AbortSignal.timeout(timeout) });
       if (force === true && response.status === 404) {
         response = await fetch("/api/board", { cache: "no-store", signal: AbortSignal.timeout(8000) });
       }
@@ -1215,7 +1245,7 @@
       render();
       revealPreview();
       if (force) pollUsage(true);
-    } catch (_) {
+    } catch {
       failures += 1;
       if (!lastSuccess) {
         view.replaceChildren(el("p", "empty-state", "Dashboard unavailable. Retrying automatically."));
@@ -1250,7 +1280,7 @@
       for (const name of [...names].sort()) modelColor(name);
       usageError = false;
       usageVersion += 1;
-    } catch (_) {
+    } catch {
       if (!usageError) usageVersion += 1;
       usageError = true;
     } finally {

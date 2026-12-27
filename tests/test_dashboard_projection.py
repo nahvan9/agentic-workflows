@@ -411,8 +411,8 @@ class MetricsAndActivityTests(unittest.TestCase):
         agents = {uid: dict(path="/root/review", status="completed", at="2026-01-02T00:00:00Z")
                   for uid in ids}
         activity = dict(status="completed", at="2026-01-02T00:00:00Z", agents=agents)
-        with patch.object(desk, "local_activity", side_effect=[activity, {}, {}]):
-            desk.project_activity(board)
+        with patch.object(desk, "local_activity", side_effect=lambda uid: activity if uid == "parent" else {}):
+            desk.reconcile_roster([board])
         self.assertEqual(board["threadStatus"], "blocked")
         self.assertEqual(board["agents"][0]["status"], "failed")
         self.assertEqual([agent["id"] for agent in board["agents"]], ["/root/review", *ids])
@@ -425,7 +425,7 @@ class MetricsAndActivityTests(unittest.TestCase):
                                                at="2026-01-01T10:01:00.200000Z")})
         child = dict(status="completed", at="2026-01-01T10:02:00Z")
         with patch.object(desk, "local_activity", side_effect=[activity, child]):
-            desk.project_activity(board)
+            desk.reconcile_roster([board])
         self.assertEqual(board["agents"][0]["status"], "completed")
         self.assertEqual(board["agents"][0]["task"], "Inspect")
         self.assertEqual(board["agents"][0]["id"], agent_id)

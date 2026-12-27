@@ -30,7 +30,7 @@ From the [dashboard directory](dashboard/README.md), use the existing board path
 python desk.py $board update integration --thread-status running --current "Investigate missing CSV rows" --next "Reproduce the export" --event "Resumed after user feedback"
 ```
 
-Confirm that each enabled dashboard view shows the running state and new task. If a view is unavailable, report the task and any visibility gap in chat and continue. Flag stale activity only when a reliable, newer thread observation contradicts the board. Activity and silence provide no evidence of milestone progress or verification results.
+Confirm that each enabled dashboard view shows the running state and new task. If a view is unavailable, report the task and any visibility gap in chat and continue. Let the [dashboard roster](dashboard/README.md#activity-and-token-history) reconcile recorded sessions on each refresh. Register independent owner threads once. Keep their support agents under the recorded parent. If a turn restarts without closing, keep unresolved agents unknown until a later observation. Activity and silence provide no evidence of milestone progress or verification results.
 
 Keep the previous delivery SHA and run IDs in the handoff history. Leave the revision, runs and milestones untouched during the activity update. If the candidate changes, record its new revision, reopen affected milestones and recheck any stale evidence before crediting it again.
 

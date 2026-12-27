@@ -389,7 +389,7 @@ def session_path(session_id):
         cached, checked = _session_paths.get(key, (None, float('-inf')))
         if cached is not None and cached.resolve() == cached and cached.is_file():
             return cached
-        if cached is None and checked and time.monotonic() - checked < 60:
+        if cached is None and checked and time.monotonic() - checked < 5:
             return None
         try:
             matches = (p for p in root.glob("????/??/??/rollout-*-" + key[1] + ".jsonl")
@@ -521,7 +521,8 @@ def read_activity(path, size, modified, index):
                 if line.endswith(b"\n"):
                     offset = stream.tell()
                 if not any(marker in line for marker in (b'"turn_context"', b'"task_started"',
-                        b'"task_complete"', b'"turn_aborted"', b'"SubAgentActivity"')):
+                        b'"task_complete"', b'"turn_aborted"', b'"SubAgentActivity"')) and not (
+                        b'"token_count"' in line[:256] or b'"item_completed"' in line[:256]):
                     continue
                 try:
                     event = json.loads(line)
@@ -537,7 +538,19 @@ def read_activity(path, size, modified, index):
                     if event.get("type") != "event_msg":
                         continue
                     kind = payload.get("type")
+                    if kind in ("token_count", "item_completed"):
+                        result["lastSeen"] = max(result.get("lastSeen", ""), at)
                     if kind in ("task_started", "task_complete", "turn_aborted"):
+                        if at < result.get("at", ""):
+                            continue
+                        turn = payload.get("turn_id")
+                        if kind == "turn_aborted" or (
+                                kind == "task_started" and result.get("status") == "running"
+                                and at > result["at"] and (not turn or turn != result.get("turn"))):
+                            # A restart without a close supersedes unfinished work.
+                            # Silence alone never implies that a long job stopped.
+                            result["interruptedAt"] = at
+                        result["turn"] = turn
                         result["status"] = {"task_started": "running", "task_complete": "completed",
                                             "turn_aborted": "cancelled"}[kind]
                         result["at"] = at
@@ -579,7 +592,38 @@ def local_activity(session_id):
     return {}
 
 
-def project_activity(item):
+def canonical_agents(agents, delegations):
+    """Resolve only unambiguous parent-local paths. Explicit UUID metadata wins."""
+    paths = {}
+    for session, entry in delegations.items():
+        path = entry["path"].lower()
+        paths[path] = session if path not in paths else None
+    result = {}
+    for agent in agents:
+        key = agent["id"].lower()
+        session = paths.get(key) or key
+        if session != key:
+            agent["id"] = session
+            result.setdefault(session, agent)
+        else:
+            result[session] = agent
+    return result
+
+
+def agent_signal(observation, child, boundary):
+    """Choose the newest turn event, even when only the parent recorded the end."""
+    parent_at = observation.get("at", "")
+    child_at = child.get("at", "")
+    source = child if child_at and child_at >= parent_at else observation
+    at, status = max(parent_at, child_at), source.get("status")
+    if status == "running" and observation:
+        at = max(at, child.get("lastSeen", ""))
+    if status == "running" and observation and at < boundary:
+        return boundary, "unknown"
+    return at, status
+
+
+def project_activity(item, owners, signals):
     """Overlay observations on the board projection without writing the private board."""
     activity = local_activity(item.get("thread"))
     observed = bool(activity.get("status") or activity.get("model") or activity.get("effort") or activity.get("agents"))
@@ -590,49 +634,70 @@ def project_activity(item):
         if key in activity and context_at and (context_at > manual_at or not item.get(key)):
             item[key] = activity[key]
     activity_at = timestamp(activity.get("at"))
-    if (activity_at and (not status_at or activity_at > status_at)
-            and item.get("threadStatus") not in ("blocked", "failed", "completed")):
-        item["threadStatus"] = "running" if activity["status"] == "running" else "idle"
-    agents = item.setdefault("agents", [])
-    snapshot_at = timestamp(item.get("agentsUpdated"))
+    state = item.get("threadStatus")
+    if activity_at and state not in ("blocked", "failed", "completed"):
+        # A manual running label cannot reopen an already closed local turn.
+        if activity_at > status_at or state == "running":
+            item["threadStatus"] = "running" if activity["status"] == "running" else "idle"
+
+    snapshot = timestamp(item.get("agentsUpdated")) or timestamp(item.get("updated"))
     delegations = activity.get("agents", {})
-    path_counts = Counter(entry["path"].lower() for entry in delegations.values())
-    by_id = {agent["id"].lower(): agent for agent in agents}
-    for agent_id, observation in delegations.items():
-        observed_at = timestamp(observation.get("at"))
-        agent = by_id.get(agent_id)
-        path = observation["path"].lower()
-        if agent is None and path_counts[path] == 1:
-            agent = by_id.get(path)
-            if agent is not None:
-                # Resolving identity does not let an old status replace a newer manual one.
-                agent["id"] = agent_id
-        baseline = (snapshot_at or timestamp(item.get("updated"))) if agent is not None else ""
+    for session in delegations:
+        owners.setdefault(session, item)
+    agents = canonical_agents(item.get("agents", []), delegations)
+    boundary = activity.get("interruptedAt", "")
+    for agent_id in dict.fromkeys((*agents, *delegations)):
+        observation = delegations.get(agent_id, {})
+        observed_at = observation.get("at", "")
         child = local_activity(agent_id)
-        observed = observed or bool(child.get("status") or child.get("model") or child.get("effort"))
-        child_at = timestamp(child.get("at"))
-        latest = max(observed_at, child_at, timestamp(child.get("modelAt")), timestamp(child.get("effortAt")))
-        if not latest or (baseline and latest <= baseline):
-            continue
+        observed |= bool(child.get("at") or child.get("model") or child.get("effort"))
+        agent = agents.get(agent_id)
+        baseline = snapshot if agent else ""
         if agent is None:
-            name = observation["path"].rsplit("/", 1)[-1]
-            agent = dict(name=name.replace("_", " ").title(), task="Subagent", status="unknown")
-            agents.append(agent)
-        agent["id"] = agent_id
-        for key in ("status", "model", "effort"):
-            if key in observation and observed_at and (not baseline or observed_at > baseline):
-                agent[key] = observation[key]
+            name = observation["path"].rsplit("/", 1)[-1].replace("_", " ").title()
+            agent = agents[agent_id] = dict(id=agent_id, name=name, task="Subagent", status="unknown")
+
+        # Compare lifecycle events separately from model timestamps and board edits.
+        at, status = agent_signal(observation, child, boundary)
+        if status:
+            if at > baseline or agent.get("status") in ("running", "unknown"):
+                agent["status"] = status
+            if observation and (agent_id not in signals or at > signals[agent_id][0]):
+                signals[agent_id] = at, status
         for key in ("model", "effort"):
-            child_context = timestamp(child.get(key + "At"))
-            if (key in child and child_context and (not baseline or child_context > baseline)
-                    and (key not in observation or child_context >= observed_at)):
-                agent[key] = child[key]
-        if ("status" in child and child_at and child_at >= observed_at
-                and (not baseline or child_at > baseline)):
-            agent["status"] = child["status"]
-        at = latest
+            context = child.get(key + "At", "")
+            source = child if key in child and (context >= observed_at or key not in observation) else observation
+            if key in source and (not agent.get(key) or (context if source is child else observed_at) > baseline):
+                agent[key] = source[key]
+            at = max(at, context)
         if at:
             item["agentsUpdated"] = max(timestamp(item.get("agentsUpdated")), at)
+    item["agents"] = list(agents.values())
+    return observed
+
+
+def reconcile_roster(projects):
+    """An explicit thread owns its row. Prefer the recorded parent over a copied snapshot."""
+    owners = {(item.get("thread") or "").lower(): item for item in projects}
+    signals = {}
+    observed = False
+    for item in projects:
+        observed |= project_activity(item, owners, signals)
+    for item in projects:
+        thread = (item.get("thread") or "").lower()
+        if thread in signals and item.get("threadStatus") not in ("blocked", "failed", "completed"):
+            at, status = signals[thread]
+            if status != "running":
+                item["threadStatus"] = "idle"
+            elif at > (timestamp(item.get("threadStatusUpdated")) or timestamp(item.get("updated"))):
+                item["threadStatus"] = "running"
+        agents = []
+        for agent in item["agents"]:
+            key = agent["id"].lower()
+            if SESSION_ID.fullmatch(key) and (key == thread or owners.setdefault(key, item) is not item):
+                continue
+            agents.append(agent)
+        item["agents"] = agents
     return observed
 
 
@@ -684,7 +749,8 @@ def public_board(path):
         for run in item["runs"]:
             run.pop("_proof", None)
         observed |= any("testCounts" in run or "elapsedSeconds" in run for run in item["runs"])
-        observed |= project_activity(item)
+    observed |= reconcile_roster(projects)
+    for item in projects:
         observed |= add_live_tokens(item, item.get("thread"))
         for agent in item.get("agents", []):
             observed |= add_live_tokens(agent, agent.get("id"))
@@ -894,6 +960,18 @@ class Usage:
         with self.lock:
             self.histories.clear()
 
+    def session_history(self, uid):
+        # A missing file affects only its own session, never the rest of the chart.
+        try:
+            path = session_path(uid)
+            if path is not None:
+                history = self.histories.get(uid) or TokenHistory()
+                history.update(path)
+                return history
+        except OSError:
+            pass
+        return None
+
     def read(self, projects):
         with self.lock:
             groups, ids = {}, set()
@@ -903,16 +981,7 @@ class Usage:
                 group = item.get("group", "")
                 groups.setdefault(group, []).append(item)
                 ids.update(uid for uid in usage_ids(item) if SESSION_ID.fullmatch(uid))
-            active = {}
-            for uid in ids:
-                try:
-                    path = session_path(uid)
-                    if path is not None:
-                        history = self.histories.get(uid) or TokenHistory()
-                        history.update(path)
-                        active[uid] = history
-                except OSError:
-                    continue
+            active = {uid: history for uid in ids if (history := self.session_history(uid)) is not None}
             self.histories = active
             end = int(time.time() * 1000)
             members = {}

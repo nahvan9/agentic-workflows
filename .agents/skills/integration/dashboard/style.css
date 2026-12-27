@@ -321,7 +321,7 @@ h3 { font-size: clamp(17px, 1.38vw, 20px); font-weight: 700; letter-spacing: -.0
 .manual-copy button { background: var(--panel-raised); border: 1px solid var(--line); }
 .agents { margin-bottom: 10px; }
 .agents-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; align-items: baseline; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-.agents-heading strong { font-size: 14px; color: var(--text); }
+.agents-heading strong { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text); }
 .agent-filter { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 13px; }
 .agent-filter::before { content: ""; width: 36px; height: 20px; border-radius: 12px; background: var(--faint); }
 .agent-filter::after { content: ""; position: absolute; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--page); }
@@ -364,7 +364,11 @@ h3 { font-size: clamp(17px, 1.38vw, 20px); font-weight: 700; letter-spacing: -.0
 .model-effort:is([data-level="max"], [data-level="ultra"], [data-level="persistent"]) { color: #ffaacb; }
 .active-agents { max-width: 1100px; margin: 0 auto 12px; }
 .active-agents summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 15px; list-style: none; }
-.active-agents summary span { color: var(--teal); background: #00b5a219; border-radius: 12px; padding: 1px 8px; }
+.active-agents summary > strong, .agents-heading strong, .agent-count { line-height: 1.4; }
+.agent-count { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.agent-count > span { padding: 1px 8px; border-radius: 12px; font-weight: 650; }
+.count-active { color: var(--teal); background: #00b5a219; }
+.count-total { color: var(--muted); background: #b2c0d21a; }
 .active-agents summary small { margin-left: auto; color: var(--muted); font-size: 12px; }
 .active-agents .chevron { margin-left: 4px; }
 .active-agents ul { margin: 0; padding: 0; list-style: none; border: none; border-radius: 0; }

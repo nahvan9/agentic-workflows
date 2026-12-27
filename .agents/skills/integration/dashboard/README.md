@@ -2,9 +2,9 @@
 
 A single coordinator updates a private JSON board. The read-only browser polls every three seconds. Expand a feature row for subagent details and copyable references. Open a thread tab for milestones, verification, activity and media. Swipe sideways through expanded captures or down to close.
 
-The **Active agents** tree and each feature's subagent list have independent **Active only** switches, on by default. Turn off the overview switch to see inactive agents and their usage. Filled dots mark running agents. Hollow dots appear beside other agents with their reported status. The tree expands to its full height on phones and can be collapsed from its heading.
+The **Active** tree and each feature's subagent list have independent **Active only** switches, on by default. Turn off the overview switch to see inactive agents and their usage. Filled dots mark running agents. Hollow dots appear beside other agents with their reported status. The tree expands to its full height on phones and can be collapsed from its heading.
 
-The count in the heading always shows running agents. Token totals include inactive agents even when hidden. Each feature title shows the combined lifetime usage of its thread and subagents. The right column in the tree shows individual usage. A partial total means at least one count is unavailable.
+The heading shows **Active 3/12** when three of twelve distinct sessions are running. The overview counts each thread and its subagents once. A manually reported status counts even without a thread UUID. Empty placeholders do not count. A feature's subagent count excludes its parent. Filtering keeps the denominator and lifetime token totals unchanged. Each feature title shows the combined lifetime usage of its thread and subagents. The right column shows individual usage. A partial total means at least one count is unavailable.
 
 ## Quick start
 
@@ -61,7 +61,11 @@ Check the combined overview, each owner view and the original evidence links or 
 
 ## Activity and token history
 
-The server checks the board on each poll and refreshes local observations on the first poll after ten seconds or sooner when the board changes. Use **Refresh dashboard** to reread metric sources. The sync clock records successful metric collection. More recent observations can update the displayed activity, model and effort without changing the saved board. Explicit blocked, failed and completed thread outcomes remain in place.
+The server checks the board on each poll and refreshes local observations on the first poll after ten seconds or sooner when the board changes. **Refresh dashboard** forces a new scan. The sync clock records successful metric collection. Automatic reconciliation changes the displayed roster only. The saved board, milestones, evidence and media stay intact.
+
+- Register each independent owner once. Its child sessions appear automatically. A registered thread takes precedence over the same UUID in a subagent list. A recorded delegation takes precedence over a copied roster. A unique local path resolves to its UUID.
+- A local completion or cancellation clears a stale running label. Explicit blocked, failed and completed thread outcomes remain in place.
+- When a turn aborts or another turn starts before the previous one closes, children still listed as running from the interrupted turn show **Unknown**. A separately registered child shows **Inactive**. Later activity in the child journal restores the live state, and terminal results remain visible. Silence alone never times out a long job.
 
 The overview chart shows cumulative tokens and estimated USD since integration began. Each model bar shows its share, tokens and estimated cost through the selected sample. Hover over a time to inspect it and move the mouse away to resume live readings. The chart excludes tracked rows and counts each participating UUID once, using its earliest participating board start. For older boards the start is estimated from the available events. Missing sessions make the chart partial. Lifetime totals and their cost estimates use a different time window and model attribution.
 
