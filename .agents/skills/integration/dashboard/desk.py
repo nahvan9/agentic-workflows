@@ -660,7 +660,10 @@ def project_activity(item, owners, signals):
         # Compare lifecycle events separately from model timestamps and board edits.
         at, status = agent_signal(observation, child, boundary)
         if status:
-            if at > baseline or agent.get("status") in ("running", "unknown"):
+            # Fresh activity can revive a registered row, but only a newer
+            # lifecycle event can supersede a manual subagent outcome.
+            lifecycle_at = max(observed_at, child.get("at", ""))
+            if lifecycle_at > baseline or agent.get("status") in ("running", "unknown"):
                 agent["status"] = status
             if observation and (agent_id not in signals or at > signals[agent_id][0]):
                 signals[agent_id] = at, status

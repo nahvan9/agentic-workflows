@@ -40,9 +40,11 @@ class ActivityTests(unittest.TestCase):
         self.append(self.parent, day, "item_completed", item=dict(
             type="SubAgentActivity", agent_thread_id=self.child, agent_path="/root/worker", kind=kind))
 
-    def write_board(self, agents=(), feature_thread=None, feature_status="running"):
+    def write_board(self, agents=(), feature_thread=None, feature_status="running", agents_updated=None):
         parent = dict(id="integration", thread=self.parent, projectName="Test", runs=[],
                       revision="", updated=at(1), agents=list(agents))
+        if agents_updated:
+            parent["agentsUpdated"] = at(agents_updated)
         projects = [parent]
         if feature_thread:
             projects.append(dict(id="feature", thread=feature_thread, runs=[], revision="",
@@ -129,6 +131,24 @@ class ActivityTests(unittest.TestCase):
                 self.assertEqual(self.project({})[1]["threadStatus"], "idle")
                 self.append(self.child, day + 1, kind)
                 self.assertEqual(self.project({})[1]["threadStatus"], "running")
+
+    def test_late_activity_preserves_newer_manual_outcomes_until_restart(self):
+        def check_outcomes():
+            for status in ("completed", "blocked", "failed", "cancelled"):
+                with self.subTest(status=status):
+                    self.write_board([dict(id=self.child, name="Worker", task="Test", status=status)],
+                                     agents_updated=4)
+                    self.project({self.child: status})
+
+        check_outcomes()
+        self.append(self.parent, 5, "task_started")
+        check_outcomes()
+        self.append(self.child, 6, "token_count")
+        check_outcomes()
+        self.append(self.child, 7, "item_completed")
+        check_outcomes()
+        self.append(self.child, 8, "task_started")
+        self.project({self.child: "running"})
 
     def test_feature_receives_parent_close_when_child_log_ends_early(self):
         self.write_board(feature_thread=self.child)
