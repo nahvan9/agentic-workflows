@@ -17,6 +17,8 @@ Begin with the physical behavior that must be reusable. Determine whether an exi
 
 ## Exercise reuse
 
+For tools that leave a continuous mark, compare two passes with the same endpoints. Keep contact across a long frame and check that the midpoint receives the effect. Repeat with a release, missed hit, tool change, or save and restore between samples. Verify that the new contact works and the gap stays untouched. Check the underlying state as well as the displayed mark.
+
 Test multiple placements, including a rotated fixture under a rotated parent. Compare grip surfaces with their actual hit targets and inspect the extremes of travel. Attempt blocked movement, retreat, release, and reset through normal commands.
 
 For fixtures that capture another object, test capture and release away from the starting position. Document placement requirements, update responsibilities, and caller obligations alongside the reusable implementation.

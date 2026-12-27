@@ -9,6 +9,8 @@ Start with a room that supports the intended activity. Map arrivals, focal objec
 
 ## Assemble and validate
 
+Before regenerating a scene, identify which assets the importer can replace, including linked objects stored in separate files. Coordinate one writer for that set, check for unsaved work, and snapshot the affected files. Record the output list so recovery can distinguish newly created files from replacements. After import, compare the changed files with that list and check a known dimension, orientation, and movable pivot in the game.
+
 1. Inventory reusable fixtures and architectural pieces. Configure existing hardware first. Extend a fixture only when the room needs a genuinely new interaction.
 2. Establish a consistent coordinate system and physical units. Place the visual geometry, interaction targets, collision surfaces, and navigation boundaries from the same accepted transforms.
 3. Fit collision to the task. Use simple volumes for movement, preserve meaningful openings and edges for objects, and provide precise targets for controls. Check moving geometry across its full travel.

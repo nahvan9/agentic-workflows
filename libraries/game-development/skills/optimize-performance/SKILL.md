@@ -11,6 +11,8 @@ Separate process startup, scene entry, warmed gameplay, and return to the menu. 
 
 For a simulation optimization, measure normal play, heavy contact, settled objects and wake-up separately. Compare a pile with the same objects spread apart. Record active bodies or solver steps alongside contact counts and tick times. Resting contacts can outnumber active ones. Report idle gains separately and repeat noisy active measurements under comparable load before claiming a wider improvement.
 
+Use real-time runs to measure frame pacing. A fixed-step capture can show the interaction at the chosen cadence even when rendering takes longer. Report the worst frame and the number of frames over budget alongside percentiles. GPU samples can lag the action, so confirm the cause of a spike with a trace.
+
 # Diagnose before changing
 
 - Measure frame time in milliseconds and report the median, p95, and p99 where enough samples exist. Inspect individual spikes and correlate them with CPU, rendering, allocation, loading, and simulation events.
@@ -21,6 +23,8 @@ For a simulation optimization, measure normal play, heavy contact, settled objec
 Use traces to identify the dominant cost. Change one factor at a time and retain the original workload. Preserve simulation timing, collision behavior, input responsiveness, networking, and gameplay outcomes. If visual quality changes, document what players may notice and inspect the affected views and interactions.
 
 # Verify the improvement
+
+When reducing idle load, measure active play, foreground pause, and background operation separately. Check transitions in both orders, including returning to a still-paused game. Test a stricter existing frame cap and an uncapped start. Confirm the intended limit returns on resume and inspect the first tick for unintended jumps in timers or held actions. Distinguish simulated focus events from actual window switching.
 
 Repeat matched measurements on the same configuration. Compare baseline and result, absolute and relative changes, variation, sample counts, and any regressions. Inspect both typical play and the expensive moment. Verify that resources return to the expected state after leaving and revisiting the scene.
 
