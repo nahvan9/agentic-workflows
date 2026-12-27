@@ -1,6 +1,6 @@
 # Game development
 
-Copy any complete folder under `skills/` to the target project's `.agents/skills/`. Each skill stands alone. Apply only the supported player counts, mechanics, platforms and persistence model. For engine-specific checks see the [Unity library](../unity/README.md).
+Copy any complete folder under `skills/` to the target project's `.agents/skills/`. Each skill stands alone. Apply only the supported player counts, mechanics, platforms and persistence model. For engine-specific checks see the [Unity](../unity/README.md) and [Unreal Engine](../unreal/README.md) collections. For model authoring and export see [Blender](../blender/README.md).
 
 | Outcome | Skill |
 | --- | --- |

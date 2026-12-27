@@ -10,6 +10,9 @@ CORE = {"code-reviewer", "verify-change", "handoff", "maintain-planning",
         "coordinate-development"}
 GAME = {"prototype-stage", "review-gameplay", "optimize-performance"}
 UNITY = {"unity-development", "verify-gameplay", "unity-profiling"}
+UNREAL = {"unreal-content", "unreal-gameplay"}
+BLENDER = {"blender-authoring", "blender-to-unreal"}
+INVENTORY = Path("blender-to-unreal/scripts/check_inventory.py")
 SUPPORT = {
     "dashboard/desk.py": "print('desk')\n",
     "dashboard/app.js": "const ready = true;\n",
@@ -39,10 +42,18 @@ class BootstrapTests(unittest.TestCase):
         (templates / "AGENTS.unity.md").write_text(
             "# Unity\n\n## Protect assets and player data\n\nProtect assets.\n\n"
             "## Work safely\n\nUse Unity conventions.\n", encoding="utf-8")
+        (templates / "AGENTS.unreal.md").write_text(
+            "# Unreal\n\n## Protect Unreal packages\n\nSave only affected packages.\n\n"
+            "## Verify Unreal changes\n\nCheck the editor log.\n", encoding="utf-8")
+        (templates / "AGENTS.blender.md").write_text(
+            "# Blender\n\n## Protect Blender sources\n\nPreserve editable files.\n",
+            encoding="utf-8")
         sources = {
             ".agents/skills": CORE | {"integration"},
             "libraries/game-development/skills": GAME | {"design-puzzle"},
             "libraries/unity/skills": UNITY,
+            "libraries/unreal/skills": UNREAL,
+            "libraries/blender/skills": BLENDER,
         }
         for base, slugs in sources.items():
             for slug in slugs:
@@ -51,6 +62,9 @@ class BootstrapTests(unittest.TestCase):
                 (folder / "SKILL.md").write_text(
                     f"---\nname: {slug}\ndescription: Test {slug} skill.\n---\n\n# {slug}\n",
                     encoding="utf-8")
+        inventory = self.library / "libraries/blender/skills" / INVENTORY
+        inventory.parent.mkdir()
+        inventory.write_text("print('inventory')\n", encoding="utf-8")
         for name, dependencies in {
             "integration": ["code-reviewer", "coordinate-development", "handoff", "verify-change"],
             "coordinate-development": ["handoff"],
@@ -152,6 +166,14 @@ class BootstrapTests(unittest.TestCase):
             ("game", (), CORE | GAME),
             ("unity", (), CORE | {"unity-development", "unity-profiling"}),
             ("unity-game", (), CORE | GAME | UNITY),
+            ("unreal", (), CORE | {"unreal-content"}),
+            ("unreal-game", (), CORE | GAME | UNREAL),
+            ("blender", (), CORE | {"blender-authoring"}),
+            ("software", ("--include", "blender-authoring"), CORE | {"blender-authoring"}),
+            ("game", ("--include", "unreal-gameplay"), CORE | GAME | {"unreal-gameplay"}),
+            ("unreal-game", ("--include", "blender-to-unreal"),
+             CORE | GAME | UNREAL | {"blender-to-unreal"}),
+            ("blender", ("--include", "blender-to-unreal"), CORE | BLENDER),
             ("software", ("--include", "integration"), CORE | {"integration"}),
             ("software", ("--include", "integration", "--exclude", "maintain-planning"),
              (CORE - {"maintain-planning"}) | {"integration"}),
@@ -174,6 +196,41 @@ class BootstrapTests(unittest.TestCase):
                 self.assertNotIn("OPTIONAL_INTEGRATION_MARKER", agents)
                 for heading in ("## Protect assets and player data", "## Work safely"):
                     self.assertEqual(heading in agents, kind in ("unity", "unity-game"))
+                for heading in ("## Protect Unreal packages", "## Verify Unreal changes"):
+                    self.assertEqual(agents.count(heading), int(bool(expected & (UNREAL | {"blender-to-unreal"}))))
+                self.assertEqual(agents.count("## Protect Blender sources"),
+                                 int(bool(expected & BLENDER)))
+
+    def test_targeted_bridge_bundle(self):
+        flags = ("--only", "blender-to-unreal")
+        before = self.snapshot()
+        preview = self.run_bootstrap(None, *flags)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn(f".agents/skills/{INVENTORY.as_posix()}", preview.stdout)
+        self.assertEqual(self.snapshot(), before)
+        result = self.run_bootstrap(None, *flags, "--apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.installed(), {"blender-to-unreal"})
+        self.assertFalse((self.target / "AGENTS.md").exists())
+        source = self.library / "libraries/blender/skills" / INVENTORY
+        self.assertEqual((self.target / ".agents/skills" / INVENTORY).read_bytes(),
+                         source.read_bytes())
+
+    def test_bridge_bundle_rejects_missing_or_unlisted_files(self):
+        source = self.library / "libraries/blender/skills" / INVENTORY
+        extra = source.with_name("private.txt")
+        extra.touch()
+        for problem in ("unlisted", "missing"):
+            with self.subTest(problem=problem):
+                if problem == "missing":
+                    extra.unlink()
+                    source.unlink()
+                before = self.snapshot()
+                result = self.run_bootstrap(None, "--only", "blender-to-unreal", "--apply")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Check the bundle for blender-to-unreal", result.stderr)
+                self.assertIn(problem, result.stderr.lower())
+                self.assertEqual(self.snapshot(), before)
 
     def test_apply_and_idempotence(self):
         result = self.run_bootstrap("software", "--purpose", "Restore exhibits", "--apply")

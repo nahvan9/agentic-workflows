@@ -15,11 +15,16 @@ PROFILES = {
     "game": CORE | GAME,
     "unity": CORE | UNITY,
     "unity-game": CORE | GAME | UNITY | {"verify-gameplay"},
+    "unreal": CORE | {"unreal-content"},
+    "unreal-game": CORE | GAME | {"unreal-content", "unreal-gameplay"},
+    "blender": CORE | {"blender-authoring"},
 }
-ROOTS = (".agents/skills", "libraries/game-development/skills", "libraries/unity/skills")
+ROOTS = (".agents/skills", "libraries/game-development/skills", "libraries/unity/skills",
+         "libraries/unreal/skills", "libraries/blender/skills")
 # Each new support file must be deliberately included. Never distribute local board
 # data, credentials or captures that happen to be next to a reusable skill.
 SUPPORT = {
+    "blender-to-unreal": {"scripts/check_inventory.py"},
     "integration": {
         "dashboard/README.md", "dashboard/desk.py", "dashboard/app.js",
         "dashboard/brand.svg", "dashboard/index.html", "dashboard/style.css",
@@ -111,7 +116,7 @@ def resolve(library, requested, excluded):
     return resolved
 
 
-def guidance(library, kind, purpose, catalog):
+def guidance(library, kind, purpose, catalog, selected):
     def section(template, heading):
         value = checked(library, f"templates/AGENTS.{template}.md").read_text(encoding="utf-8-sig")
         marker = f"## {heading}\n"
@@ -130,6 +135,10 @@ def guidance(library, kind, purpose, catalog):
                   "Keep changes local unless publication is authorized. Follow the project's actual test and build commands. Report unresolved checks and validation gaps."])
     if kind in ("unity", "unity-game"):
         parts += [section("unity", "Protect assets and player data"), section("unity", "Work safely")]
+    if kind in ("unreal", "unreal-game") or {"unreal-content", "unreal-gameplay", "blender-to-unreal"} & selected:
+        parts += [section("unreal", "Protect Unreal packages"), section("unreal", "Verify Unreal changes")]
+    if kind == "blender" or {"blender-authoring", "blender-to-unreal"} & selected:
+        parts.append(section("blender", "Protect Blender sources"))
     if catalog:
         parts.append("## Local skills\n\n" + "\n".join(catalog))
     return "\n\n".join(parts) + "\n"
@@ -188,7 +197,7 @@ def prepare(args):
             raise ValueError("AGENTS.md is not a regular file")
         print("Keep existing AGENTS.md. Review for compatible additions.")
     else:
-        body = guidance(base, args.kind, args.purpose, catalog)
+        body = guidance(base, args.kind, args.purpose, catalog, resolved.keys())
         pending[instructions] = body.encode("utf-8")
         print("Create AGENTS.md\n\n" + body)
 

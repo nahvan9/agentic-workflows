@@ -27,6 +27,10 @@ With the [user-scoped launcher](../.agents/skills/bootstrap-project/SKILL.md) in
 
 ```text
 $bootstrap-project Build a solo Unity puzzle game. Preview only.
+
+$bootstrap-project Preview the Unreal game profile with blender-authoring and blender-to-unreal.
+
+$blender-to-unreal Investigate a shifted hinge after reimport. Compare the saved source, exported pivot and imported placement. Keep this read-only.
 ```
 
 > Investigate why export drops rows with empty values. Keep this read-only.

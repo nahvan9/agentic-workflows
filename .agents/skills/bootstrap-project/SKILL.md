@@ -1,6 +1,6 @@
 ---
 name: bootstrap-project
-description: Set up or preview project-local Codex skills and AGENTS.md for a new or existing software project, game, Unity tool or Unity game using the Agentic Workflows library.
+description: Set up or preview project-local Codex skills and AGENTS.md for software, games, Unity or Unreal projects and Blender authoring using the Agentic Workflows library.
 ---
 
 # Bootstrap a project
@@ -24,6 +24,11 @@ For project setup, start with `software` for an app, service, website, CLI or ge
 | `game` | Playable prototype, gameplay review and performance |
 | `unity` | Unity development and profiling for tools or non-game apps |
 | `unity-game` | Both sets plus Unity gameplay verification |
+| `unreal` | Unreal content and package workflows for tools or asset projects |
+| `unreal-game` | Game defaults plus Unreal content and gameplay workflows |
+| `blender` | Blender source authoring |
+
+For a Blender-to-Unreal export and import workflow, add `--include blender-to-unreal` or install the bridge alone with `--only blender-to-unreal`. The bridge includes `scripts/check_inventory.py`. Unreal profiles and projects including Unreal skills receive package protection and verification guidance. Blender profiles and projects including Blender skills receive source protection guidance. The import skill selects both sets of guidance when creating project instructions.
 
 Read the relevant library indexes. Add capabilities with one `--include` per skill. Examples include `design-puzzle` and `rehearse-puzzle` for a puzzle, `implement-multiplayer` for network play, `implement-hud` for menus, `implement-audio` for sound, `build-environment` for level layout, `create-fixture` and `tune-physics` for physical interactions, `storyboard-transition` for cinematics and `integrate-stage` for progression. Respect exclusions and avoid speculative future features.
 

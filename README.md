@@ -9,6 +9,8 @@
 
 ```text
 $bootstrap-project Build a solo Unity puzzle game. Preview only.
+
+$bootstrap-project Preview an Unreal game with Blender authoring and Blender-to-Unreal imports.
 ```
 
 ## Use skills directly
@@ -40,7 +42,7 @@ $bootstrap-project Install integration.
 
 For a manual [`$integration`](.agents/skills/integration/SKILL.md) install, copy both folders above plus `integration/` (including its dashboard and references), `coordinate-development/` and `handoff/` from [the core library](.agents/skills/).
 
-Use the same destination for [game development](libraries/game-development/skills/) and [Unity](libraries/unity/skills/) skills. Keep `bootstrap-project` at user scope.
+Use the same destination for [game development](libraries/game-development/skills/), [Unity](libraries/unity/skills/), [Unreal Engine](libraries/unreal/README.md) and [Blender](libraries/blender/README.md) skills. Keep `bootstrap-project` at user scope.
 
 Projects keep local copies. Rerun the preview to compare updates before applying them.
 
