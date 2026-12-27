@@ -15,6 +15,8 @@ Record who requests the action, when it is permitted, what changes on acceptance
 4. Include persistent grips, movable fixtures, transient input where needed, and ownership transitions. Version incompatible wire changes on both ends and maintain explicit adapters for supported versions.
 5. Define admission windows and disconnect behavior. Clear transient input on departure, preserve permitted parked holds, and keep player identity associated with the correct actor during handoffs.
 
+Track the wire protocol separately from the game version. Reject unsupported peers before admission. To catch a decoder that rejects legal state, replay a recorded host sequence through the guest decoder and compare accepted updates by sequence number. Include transitions and boundary values.
+
 When combining branches, compare message layouts and their meaning even if both branches chose the same protocol number. Give incompatible combined behavior a distinct version and check that both earlier builds are rejected unless explicitly supported.
 
 ## Verify across roles

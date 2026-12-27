@@ -11,6 +11,8 @@ Separate process startup, scene entry, warmed gameplay, and return to the menu. 
 
 For a simulation optimization, measure normal play, heavy contact, settled objects and wake-up separately. Compare a pile with the same objects spread apart. Record active bodies or solver steps alongside contact counts and tick times. Resting contacts can outnumber active ones. Report idle gains separately and repeat noisy active measurements under comparable load before claiming a wider improvement.
 
+Measure expensive actions alone and together. For example, compare moving, turning and moving while turning over matched input sequences. Report ticks over budget per case. An aggregate improvement can hide a regression in the combined action. Compare the resulting poses and contacts at matching ticks to detect changes in behavior.
+
 Use real-time runs to measure frame pacing. A fixed-step capture can show the interaction at the chosen cadence even when rendering takes longer. Report the worst frame and the number of frames over budget alongside percentiles. GPU samples can lag the action, so confirm the cause of a spike with a trace.
 
 # Diagnose before changing
