@@ -40,14 +40,14 @@ class ActivityTests(unittest.TestCase):
         self.append(self.parent, day, "item_completed", item=dict(
             type="SubAgentActivity", agent_thread_id=self.child, agent_path="/root/worker", kind=kind))
 
-    def write_board(self, agents=(), feature_thread=None, feature_status="running", agents_updated=None):
+    def write_board(self, agents=(), feature_thread=None, feature_status="running", agents_updated=None, feature_mode="active"):
         parent = dict(id="integration", thread=self.parent, projectName="Test", runs=[],
                       revision="", updated=at(1), agents=list(agents))
         if agents_updated:
             parent["agentsUpdated"] = at(agents_updated)
         projects = [parent]
         if feature_thread:
-            projects.append(dict(id="feature", thread=feature_thread, runs=[], revision="",
+            projects.append(dict(id="feature", thread=feature_thread, mode=feature_mode, runs=[], revision="",
                                  updated=at(4), threadStatusUpdated=at(4), threadStatus=feature_status))
         self.original = json.dumps(projects).encode()
         self.board.write_bytes(self.original)
@@ -122,6 +122,24 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(feature["threadStatus"], "idle")
         self.append(self.child, 6, "task_started")
         self.assertEqual(self.project(expected)[1]["threadStatus"], "running")
+
+    def test_removed_session_is_not_polled_through_a_parent_alias(self):
+        alias = dict(id="/root/worker", name="Worker", task="Test", status="running")
+        self.write_board([alias], feature_thread=self.child.upper(), feature_mode="removed")
+        with patch.object(desk, "session_path", wraps=desk.session_path) as lookup:
+            projects = self.project({})
+            self.assertEqual(len(projects), 1)
+            self.assertNotIn(self.child, [call.args[0].lower() for call in lookup.call_args_list])
+            self.assertEqual(list(desk.usage_ids(projects[0])), [self.parent])
+
+        self.write_board([alias], feature_thread=self.child)
+        self.assertEqual(self.project({})[1]["threadStatus"], "running")
+
+    def test_registered_restart_wins_over_previous_child_completion(self):
+        self.append(self.child, 2, "task_complete")
+        self.delegate(3, "started")
+        self.write_board(feature_thread=self.child)
+        self.assertEqual(self.project({})[1]["threadStatus"], "running")
 
     def test_registered_idle_child_recovers_on_activity_without_a_new_start(self):
         self.write_board(feature_thread=self.child, feature_status="idle")

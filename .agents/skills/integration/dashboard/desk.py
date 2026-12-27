@@ -623,23 +623,14 @@ def agent_signal(observation, child, boundary):
     return at, status
 
 
-def project_activity(item, owners, signals):
+def project_activity(item, activity, owners, signals, removed):
     """Overlay observations on the board projection without writing the private board."""
-    activity = local_activity(item.get("thread"))
     observed = bool(activity.get("status") or activity.get("model") or activity.get("effort") or activity.get("agents"))
-    status_at = timestamp(item.get("threadStatusUpdated")) or timestamp(item.get("updated"))
     for key in ("model", "effort"):
         context_at = timestamp(activity.get(key + "At"))
         manual_at = timestamp(item.get(key + "Updated")) or timestamp(item.get("updated"))
         if key in activity and context_at and (context_at > manual_at or not item.get(key)):
             item[key] = activity[key]
-    activity_at = timestamp(activity.get("at"))
-    state = item.get("threadStatus")
-    if activity_at and state not in ("blocked", "failed", "completed"):
-        # A manual running label cannot reopen an already closed local turn.
-        if activity_at > status_at or state == "running":
-            item["threadStatus"] = "running" if activity["status"] == "running" else "idle"
-
     snapshot = timestamp(item.get("agentsUpdated")) or timestamp(item.get("updated"))
     delegations = activity.get("agents", {})
     for session in delegations:
@@ -647,6 +638,10 @@ def project_activity(item, owners, signals):
     agents = canonical_agents(item.get("agents", []), delegations)
     boundary = activity.get("interruptedAt", "")
     for agent_id in dict.fromkeys((*agents, *delegations)):
+        # Resolve paths first so a saved alias cannot resume polling a removed UUID.
+        if agent_id in removed:
+            agents.pop(agent_id, None)
+            continue
         observation = delegations.get(agent_id, {})
         observed_at = observation.get("at", "")
         child = local_activity(agent_id)
@@ -679,21 +674,25 @@ def project_activity(item, owners, signals):
     return observed
 
 
-def reconcile_roster(projects):
+def reconcile_roster(projects, removed=()):
     """An explicit thread owns its row. Prefer the recorded parent over a copied snapshot."""
     owners = {(item.get("thread") or "").lower(): item for item in projects}
     signals = {}
     observed = False
-    for item in projects:
-        observed |= project_activity(item, owners, signals)
-    for item in projects:
+    observations = [(item, local_activity(item.get("thread"))) for item in projects]
+    for item, activity in observations:
+        observed |= project_activity(item, activity, owners, signals, removed)
+    for item, activity in observations:
+        # Compare the winning turn event with the original board state only once.
+        # A parent can record a restart before the child's journal catches up.
         thread = (item.get("thread") or "").lower()
-        if thread in signals and item.get("threadStatus") not in ("blocked", "failed", "completed"):
-            at, status = signals[thread]
-            if status != "running":
-                item["threadStatus"] = "idle"
-            elif at > (timestamp(item.get("threadStatusUpdated")) or timestamp(item.get("updated"))):
-                item["threadStatus"] = "running"
+        state = item.get("threadStatus")
+        if state not in ("blocked", "failed", "completed"):
+            at, status = signals.get(thread, (timestamp(activity.get("at")), activity.get("status")))
+            status_at = timestamp(item.get("threadStatusUpdated")) or timestamp(item.get("updated"))
+            closed = thread in signals and status != "running"
+            if at and (at > status_at or state == "running" or closed):
+                item["threadStatus"] = "running" if status == "running" else "idle"
         agents = []
         for agent in item["agents"]:
             key = agent["id"].lower()
@@ -726,7 +725,9 @@ def add_live_tokens(target, session_id):
 
 
 def public_board(path):
-    projects = [p for p in read(path) if p.get("mode") != "removed"]
+    rows = read(path)
+    removed = {p["thread"].lower() for p in rows if p.get("mode") == "removed" and p.get("thread")}
+    projects = [p for p in rows if p.get("mode") != "removed"]
     parent = next((p for p in projects if p["id"] == "integration"), None)
     if parent and not parent.get("projectName"):
         parent["projectName"] = installed_project_name()
@@ -752,7 +753,7 @@ def public_board(path):
         for run in item["runs"]:
             run.pop("_proof", None)
         observed |= any("testCounts" in run or "elapsedSeconds" in run for run in item["runs"])
-    observed |= reconcile_roster(projects)
+    observed |= reconcile_roster(projects, removed)
     for item in projects:
         observed |= add_live_tokens(item, item.get("thread"))
         for agent in item.get("agents", []):
