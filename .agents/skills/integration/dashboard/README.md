@@ -33,6 +33,12 @@ Use `python desk.py $board update integration --task "Filtered CSV export"` to r
 
 Update the integration owner's milestones in order, starting with step 1. Earlier steps must be passed or reused before a later one can run or finish. Reopening a dependency marks later running and completed steps stale. Recheck them in order after a revision change. Observed activity never advances milestones.
 
+## Refresh a running dashboard
+
+Have the owner confirm which copy serves each view. Keep the board and its adjacent `<board>.media` directory together. For static changes, reload the page after updating the served files. The server reads them on request. If the server code changes, check compatibility on a disposable copy first. Preserve a recoverable snapshot before any migration. Restart only the affected listener with its original board arguments and access settings. Never run `init` to refresh a board.
+
+Check the existing URLs, including combined views. Compare participants, milestones, run history and attachments before and after. For an idle board compare file digests. For a live board account for new events and preserve concurrent edits. Investigate missing records before replacing anything.
+
 ## Project icons
 
 **Merge** is the default for the header and browser tab. To set a project logo for new boards, put it at `.agents/dashboard-icon.svg` in the project, outside the installed skill. On `init` the desk looks for `.agents/dashboard-icon`, then `public/favicon`, then `favicon` at the project root. At each location it checks `.svg`, `.png`, `.ico`, `.webp`, `.jpg` and `.jpeg` in order. User-level installations skip detection.
