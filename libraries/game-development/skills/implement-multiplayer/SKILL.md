@@ -29,6 +29,8 @@ For a direct versus relayed comparison, keep the build, machines, roles, party s
 
 Exercise host, guest, borrowed control, and full party cases. Test duplicate commands, stale commands after restart, contested ownership, permitted simultaneous interactions, and malformed snapshots.
 
+For alternating turns, exercise a full handoff from host to guest and back. On each turn, confirm the waiting player cannot advance play while the active player acts. Keep both peers connected until the host observes control returning and confirm the same guest is still on the roster at that point. Test departure separately so disconnect recovery cannot pass as a normal handoff.
+
 Drop the snapshot containing a one-time result. Deliver a later snapshot after play has moved on and verify that the guest recovers the correct outcome without replaying its effects. Reject contradictory updates for the same result and clear it at the intended reset boundary.
 
 For a required briefing, deliver the first guest snapshot after the transition has finished. The guest should still see the pending briefing once. Repeat the snapshot during the reveal and while acknowledgement is in flight. Verify it neither restarts the animation nor reopens a dismissed briefing. Verify that movement or interaction input bundled with an acknowledgement cannot trigger gameplay during the briefing. Reject mixed commands if the protocol requires separate messages. Check that acknowledgements from a previous round cannot dismiss a new prompt.
