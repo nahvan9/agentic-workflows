@@ -20,6 +20,8 @@ A focused filter establishes only that selection. Check each intended case was d
 
 For an isolated settings or cosmetic change, use focused coverage to finish only if project policy permits it. Review the whole diff against the last verified base and preview selection where supported. Name affected cases, including partial classes or fixtures, and check discovery and execution in each required platform. Check settings persistence and older values, and review changed visuals at supported sizes. Broaden for gameplay, input, focus, save-format, network or uncertain changes.
 
+For a private playtest, use a narrower delivery check only when project policy explicitly permits it. Cover changes since the last build and the planned session on a clean reviewed commit. Package once, extract to a fresh directory and smoke-test the extracted player through the intended interaction and clean exit. Check fresh diagnostic output when relevant. Record the version, commit, archive digest, run IDs and gaps. If existing evidence covers that exact package, reuse it within policy. Keep required integration and release gates intact.
+
 After a test-only correction, rerun affected methods and shared fixture consumers. Preserve the original failure and any outstanding broader checks.
 
 ## Make live checks repeatable

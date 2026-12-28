@@ -15,6 +15,8 @@ Measure expensive actions alone and together. For example, compare moving, turni
 
 Use real-time runs to measure frame pacing. A fixed-step capture can show the interaction at the chosen cadence even when rendering takes longer. Report the worst frame and the number of frames over budget alongside percentiles. GPU samples can lag the action, so confirm the cause of a spike with a trace.
 
+For playtest diagnostics, write a separate local report per launch with an allowlist of fields. Keep names, addresses, invitations, account IDs and raw console text out of shared reports. Record the active view, quality, resolution and focus with each timing window. Close partial windows at phase changes or exit and retain sample counts. Mark unavailable or warming counters as missing. GPU utilization measures busy time and cannot establish frame latency.
+
 # Diagnose before changing
 
 - Measure frame time in milliseconds and report the median, p95, and p99 where enough samples exist. Inspect individual spikes and correlate them with CPU, rendering, allocation, loading, and simulation events.

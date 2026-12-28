@@ -19,6 +19,12 @@ Track the wire protocol separately from the game version. Reject unsupported pee
 
 When combining branches, compare message layouts and their meaning even if both branches chose the same protocol number. Give incompatible combined behavior a distinct version and check that both earlier builds are rejected unless explicitly supported.
 
+## Compare connection routes
+
+Test invitation lookup, transport and host admission separately. A direct connection to a test room can bypass the normal join flow. Exercise the player-facing path too, including rejection of revoked invitations and recovery with a fresh one.
+
+For a direct versus relayed comparison, keep the build, machines, roles, party size and input sequence fixed. Confirm the actual route on each run and repeat in reverse order. Match host and guest samples by round, phase and player slot. Report acknowledgement delay, round-trip time and gaps between snapshots separately. Label summaries of window percentiles explicitly and report the longest gap. A median of window p95s cannot establish the p95 of all samples.
+
 ## Verify across roles
 
 Exercise host, guest, borrowed control, and full party cases. Test duplicate commands, stale commands after restart, contested ownership, permitted simultaneous interactions, and malformed snapshots.
