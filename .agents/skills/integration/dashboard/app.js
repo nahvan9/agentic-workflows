@@ -526,11 +526,11 @@
     return status(steps(project));
   }
   function referenceName(project, agent) {
-    const name = agent ? agent.name : project.title;
+    const name = agent ? (agent.name || agent.id || "Subagent").replace(/\bUi\b/g, "UI") : project.title;
     const title = el("strong", "", name);
     if (!project.thread || (agent && !agent.id)) return title;
     let ref = project.title + " (thread: " + project.thread + ")";
-    if (agent) ref += " → " + agent.name + " (agent: " + agent.id + ")";
+    if (agent) ref += " → " + name + " (agent: " + agent.id + ")";
     const button = el("button", "copy-ref");
     button.type = "button";
     const label = "Copy reference for " + name;
@@ -592,51 +592,6 @@
     ratio.setAttribute("aria-label", ratio.title);
     ratio.append(el("span", "count-active", active), " / ", el("span", "count-total", total));
     return ratio;
-  }
-  function agentList(project, agents) {
-    const section = el("section", "agents");
-    const header = el("div", "agents-heading");
-    const running = agents.filter(a => a.status === "running").length;
-    const toggle = agentSwitch(project.id, project.title, () => {
-      filter();
-      box.scrollTop = 0;
-    });
-    const title = el("strong", "", "Subagents · Active ");
-    title.append(activityCount(running, agents.length));
-    header.append(title, toggle,
-      el("span", "agents-updated", "Updated " + date(project.agentsUpdated)));
-    const box = el("div", "agent-list");
-    box.dataset.project = project.id;
-    box.tabIndex = 0;
-    box.setAttribute("role", "region");
-    box.setAttribute("aria-label", project.title + " subagents");
-    const inactive = [];
-    const rank = agent => agentStates.indexOf(agent.status || "unknown");
-    for (const agent of [...agents].sort((a, b) => rank(a) - rank(b))) {
-      const record = el("details", "agent");
-      if (agent.status !== "running") inactive.push(record);
-      record.dataset.key = "agent:" + project.id + ":" + agent.id;
-      const summary = el("summary");
-      const name = referenceName(project, agent);
-      if (agent.model || agent.effort) name.append(modelInfo(agent));
-      if (agent.role) name.append(el("span", "row-task", " · " + agent.role));
-      summary.append(name, badge(agent.status || "unknown"), el("span", "row-task", agent.task));
-      const fields = el("dl", "project-fields");
-      if (agent.assignment) fields.append(field("Assignment", agent.assignment));
-      fields.append(field("Result", agent.result || "No result reported"));
-      record.append(summary, fields);
-      box.append(record);
-    }
-    const empty = el("p", "agent-empty", "No active subagents. Turn off Active only to see the full list.");
-    box.append(empty);
-    const filter = () => {
-      const onlyActive = !showAllAgents.has(project.id);
-      for (const record of inactive) record.hidden = onlyActive;
-      empty.hidden = !onlyActive || running > 0;
-    };
-    filter();
-    section.append(header, box);
-    return section;
   }
   const models = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra",
     "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna"];
@@ -718,7 +673,10 @@
         const children = el("ul");
         for (const agent of group.children) {
           const child = el("li");
-          child.append(activeRow(agent, agent.status));
+          const task = agent.task === "Subagent" || agent.task === agent.name ? "" : " · " + agent.task;
+          const entry = activeRow({ ...agent, task }, agent.status);
+          entry.firstChild.prepend(referenceName(group, agent));
+          child.append(entry);
           children.append(child);
         }
         row.append(children);
@@ -764,6 +722,50 @@
       deck.append(link);
     }
     return deck;
+  }
+  function activityList(entries) {
+    const events = el("ol", "activity-list");
+    for (const event of entries) {
+      const item = el("li", "activity-item");
+      item.append(el("time", "activity-time", date(event.at)), el("span", "activity-message", event.text));
+      if (event.at) item.firstChild.dateTime = event.at;
+      events.append(item);
+    }
+    if (!entries.length) events.append(el("li", "project-note", "No activity recorded."));
+    return events;
+  }
+  function taskChecks(items) {
+    const checks = el("ul", "checklist");
+    for (const step of items) {
+      const item = el("li", "step-row");
+      item.dataset.status = state(step.status);
+      const result = step.integrated ? "Passed in integration" : label(step.status);
+      const box = el("input", "task-box");
+      box.type = "checkbox";
+      box.disabled = true;
+      box.checked = done(item.dataset.status);
+      box.setAttribute("aria-label", step.title);
+      item.append(box, el("span", "task-text", step.title + " · " + result));
+      if (step.note) item.append(el("span", "step-note", step.note));
+      checks.append(item);
+    }
+    return checks;
+  }
+  const recentCount = 3;
+  function threadUpdates(project) {
+    const section = el("section", "thread-updates");
+    section.append(el("strong", "", "Recent activity"), activityList(list(project.events).slice(0, recentCount)));
+    const items = steps(project);
+    if (!items.length) return section;
+    const tasks = el("details", "thread-tasks");
+    tasks.dataset.key = "tasks:" + project.id;
+    tasks.append(el("summary", "", "Tasks · " + progress(items).count + " of " + items.length + " complete"));
+    for (const objective of list(project.objectives)) {
+      const group = list(objective.steps);
+      if (group.length) tasks.append(el("strong", "", objective.title), taskChecks(group));
+    }
+    section.append(tasks);
+    return section;
   }
   function overview() {
     const heading = el("section", "board-summary");
@@ -821,7 +823,7 @@
       if (project.blocker) fields.append(field("Task", project.current));
       fields.append(field("Milestones", label(row.dataset.status)), field("Blocker", project.blocker || "None recorded"),
         field("Next", project.next), field("Branch", project.branch),
-        field("Revision", project.revision.slice(0, 10)), field("Updated", date(project.updated)));
+        field("Revision", project.revision), field("Updated", date(project.updated)));
       const actions = el("div", "row-actions");
       const open = el("a", "", "View details");
       open.href = "#" + encodeURIComponent(project.id);
@@ -829,7 +831,7 @@
       const link = threadLink(project);
       if (link) actions.append(link);
       const extra = el("div", "row-extra");
-      if (agents.length) extra.append(agentList(project, agents));
+      extra.append(threadUpdates(project));
       extra.append(fields, actions);
       disclosure.append(row, extra);
       grid.append(disclosure);
@@ -845,68 +847,20 @@
     return (project.mode === "tracked" ? "Monitor only · " : "") + (task || "No current task recorded");
   }
   function detail(project) {
-    const heading = el("section", "project-overview");
-    const intro = el("div");
-    if (project.group) {
-      const back = el("a", "evidence detail-back", "‹ " + project.groupTitle + " overview");
-      back.href = "#" + encodeURIComponent(project.group);
-      intro.append(back);
+    const heading = el("header", "artifact-heading");
+    const back = el("a", "evidence", project.group ? "‹ " + project.groupTitle + " overview" : "‹ Overview");
+    back.href = "#" + encodeURIComponent(project.group || "");
+    heading.append(back, el("h1", "", project.title));
+    const grid = el("div", "artifact-records");
+    function recordList(key, title, count, body) {
+      if (!count) return;
+      const record = el("details", "panel");
+      record.dataset.key = key + ":" + project.id;
+      const summary = el("summary");
+      summary.append(title, el("span", "media-count", String(count)));
+      record.append(summary, body);
+      grid.append(record);
     }
-    intro.append(el("h1", "", project.title), el("p", "project-note", taskLabel(project)));
-    const branch = el("div", "branch");
-    branch.textContent = [project.branch, project.revision].filter(Boolean).join(" · ") || "No branch recorded";
-    intro.append(branch);
-    const link = threadLink(project);
-    if (link) intro.append(link);
-    const p = progress(steps(project));
-    const overall = el("div", "overall");
-    const track = bar(p, "Overall progress");
-    track.classList.add("overall-track");
-    overall.append(el("div", "overall-percent", p.percent + "%"), track, el("div", "overall-fraction", p.count + " of " + p.total + " steps complete"));
-    heading.append(intro, overall);
-    const grid = el("div", "dashboard-grid");
-    const objectives = el("section", "panel objectives-panel");
-    const oh = el("div", "panel-header");
-    oh.append(el("h2", "", "Objectives"));
-    objectives.append(oh);
-    for (const objective of list(project.objectives)) {
-      const items = list(objective.steps);
-      const s = status(items);
-      const row = el("details", "objective-row");
-      row.dataset.key = project.id + ":" + objective.id;
-      row.open = true;
-      row.dataset.state = s;
-      const summary = el("summary", "objective-summary");
-      const icon = el("span", "objective-icon");
-      const body = el("span", "objective-body");
-      body.append(el("span", "objective-title", objective.title), bar(progress(items), objective.title + " progress"));
-      summary.append(icon, body, el("span", "objective-count", progress(items).count + "/" + items.length), el("span", "chevron"));
-      const content = el("div", "objective-details");
-      const checks = el("ul", "checklist");
-      for (const step of items) {
-        const item = el("li", "step-row");
-        item.dataset.status = state(step.status);
-        const result = step.integrated ? "Passed in integration" : label(step.status);
-        item.append(el("span", "step-check"), el("span", "", step.title + " · " + result));
-        if (step.note) item.append(el("span", "step-note", step.note));
-        checks.append(item);
-      }
-      content.append(checks);
-      row.append(summary, content);
-      objectives.append(row);
-    }
-    const side = el("div", "side-column");
-    const info = el("section", "panel");
-    const ih = el("div", "panel-header");
-    ih.append(el("h2", "", "Thread activity"), badge(project.threadStatus || "unknown"));
-    const fields = el("dl", "project-fields card-body");
-    fields.append(field("Milestones", label(milestoneStatus(project))), field("Blocker", project.blocker || "None recorded"), field("Next", project.next), field("Updated", date(project.updated)));
-    info.append(ih, fields);
-    side.append(info);
-    const runs = el("section", "panel");
-    const rh = el("div", "panel-header");
-    rh.append(el("h2", "", "Verification"));
-    runs.append(rh);
     const rb = el("div", "verification-body");
     for (const [i, record] of list(project.reconciliations).entries()) {
       const { original, combined, revision, candidate } = record.evidence;
@@ -951,23 +905,20 @@
       entry.append(checks);
       rb.append(entry);
     }
-    if (!list(project.runs).length) rb.append(el("p", "project-note", "No verification runs recorded."));
-    runs.append(rb);
-    side.append(runs);
-    const activity = el("section", "panel activity-panel");
-    const ah = el("div", "panel-header");
-    ah.append(el("h2", "", "Activity"));
-    const events = el("ol", "activity-list");
-    for (const event of list(project.events)) {
-      const item = el("li", "activity-item");
-      item.append(el("time", "activity-time", date(event.at)), el("span", "activity-message", event.text));
-      if (event.at) item.firstChild.dateTime = event.at;
-      events.append(item);
+    recordList("runs", "Verification", rb.childElementCount, rb);
+    const reports = el("div", "agent-reports");
+    for (const agent of list(project.agents)) {
+      if (!agent.result && !agent.assignment && !agent.role) continue;
+      const report = el("article");
+      report.append(referenceName(project, agent));
+      if (agent.role) report.append(el("span", "project-note", " · " + agent.role));
+      if (agent.assignment) report.append(el("p", "project-note", agent.assignment));
+      if (agent.result) report.append(el("p", "", agent.result));
+      reports.append(report);
     }
-    if (!list(project.events).length) events.append(el("li", "project-note", "No activity recorded."));
-    activity.append(ah, events);
-    side.append(activity);
-    grid.append(objectives, side);
+    recordList("reports", "Agent reports", reports.childElementCount, reports);
+    const earlier = list(project.events).slice(recentCount);
+    recordList("earlier", "Earlier activity", earlier.length, activityList(earlier));
     return [heading, grid];
   }
   function expandMedia(grid, expand) {
@@ -1073,7 +1024,7 @@
   function mediaGallery(project) {
     const section = el("section", "panel media-gallery");
     const header = el("div", "panel-header");
-    header.append(el("h2", "", "Visual evidence"));
+    header.append(el("h2", "", "Artifacts"));
     const items = list(project.media);
     header.append(el("span", "media-count", items.length + (items.length === 1 ? " attachment" : " attachments")));
     section.append(header);
