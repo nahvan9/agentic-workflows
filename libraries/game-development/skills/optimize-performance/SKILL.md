@@ -15,7 +15,11 @@ Measure expensive actions alone and together. For example, compare moving, turni
 
 Use real-time runs to measure frame pacing. A fixed-step capture can show the interaction at the chosen cadence even when rendering takes longer. Report the worst frame and the number of frames over budget alongside percentiles. GPU samples can lag the action, so confirm the cause of a spike with a trace.
 
+Tag active frames within long phases so idle time cannot hide a slowdown. For example, report tool contact separately from the whole interaction. Count each frame once in the overall distribution, even when it also belongs to a subset. Check sample coverage and the budget for each required workload. A missing GPU sample series leaves that measurement unverified.
+
 For playtest diagnostics, write a separate local report per launch with an allowlist of fields. Keep names, addresses, invitations, account IDs and raw console text out of shared reports. Record the active view, quality, resolution and focus with each timing window. Close partial windows at phase changes or exit and retain sample counts. Mark unavailable or warming counters as missing. GPU utilization measures busy time and cannot establish frame latency.
+
+For asynchronous saves, use an isolated profile. Separate the time spent preparing and queuing a snapshot on the game thread from the time until the write completes. If the only timestamp comes from the next poll, report time to observed completion and note that it includes polling delay. Trigger another save, pause or quit with a write pending. Measure any wait on the game thread and reload the resulting save.
 
 # Diagnose before changing
 

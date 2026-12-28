@@ -15,6 +15,8 @@ Use the existing simulation and contact conventions as the baseline. Identify th
 4. Sweep moving bodies and fixtures through their motion. Confirm that loose material yields and that genuine obstructions resist in the expected direction. Preserve sliding and retreat.
 5. Follow partial release and final release. Retain shape, position, velocity, and identity as the object falls, settles, and becomes available for pickup.
 
+For a held tool, check both the hand on the grip and the working end against the surface. A reachable target can still leave a visible gap. Reverse direction under load and step through the frames before, during and after a hand change. Compare the actual grip and contact positions with their targets in the same coordinate space. Repeat near the limits of reach and with different tool lengths.
+
 ## Check sleep and wake
 
 For objects that sleep, compare pickup during a drop with pickup after settling. Verify that resting objects remain selectable and that pickup or a support change wakes the affected objects. Lift a lower object in a pile while another actor stands nearby. Measure displacement at each contact on the first simulation tick and check the final pose. Repeat after the pile settles again. For flexible objects, check that a free end can still move.

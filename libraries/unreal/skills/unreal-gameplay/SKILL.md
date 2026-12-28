@@ -20,6 +20,8 @@ Start with the project descriptor, enabled plugins and configured maps. Check th
 
 For networked play identify the authority for each write. Compare local prediction, authoritative state and what another client sees. Reproduce on the affected role.
 
+For cursor confinement, check the viewport lock mode and the actual desktop cursor bounds separately. In an authorized foreground test, confirm the game has focus and compare the bounds with the client area in screen coordinates. Check release when focus leaves and recovery when play resumes. Offscreen tests can check the requested policy. Leave desktop confinement unverified if the window never gained focus.
+
 ## Keep the change at its owner
 
 - Follow the project's native and Blueprint split. Keep a single owner for each rule. Expose a narrow operation or readout for designer tuning and presentation. Measure expensive per-frame work before moving it between C++ and Blueprint.
