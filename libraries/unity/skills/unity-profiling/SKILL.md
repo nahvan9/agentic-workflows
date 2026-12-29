@@ -21,6 +21,10 @@ For procedural meshes, reuse buffers and update only changing data where practic
 
 Compare fixed and moving camera views. If timing offscreen rendering, document target size, warmup, batch size, and whether synchronous readback includes GPU completion. Offscreen timing excludes presentation and may omit overlay composition. Hidden windows can suppress rendering callbacks, so validate actual render counts before interpreting results.
 
+Before trusting a zero allocation count, make a known allocation on the measured thread outside the sample window and confirm the counter detects it. If the control fails, report the counter as unavailable. Record profiler marker sample counts separately. Pair frame durations with simulation step counts in order and inspect adjacent frames before attributing a hitch to catch-up work.
+
+When extending a benchmark, preserve the reference route order and warm cache history. Run additions in separate processes if they would disturb the baseline. After an engine upgrade or a change to timing boundaries, keep the old calibration labeled and validate new limits on independent runs before using them as gates.
+
 Measure steady-state managed allocations and inspect garbage collection spikes. Check meshes, materials, textures, native buffers, and scene objects across repeated loads, exits, and quality changes. Allow deferred destruction to complete. Track ownership and distinguish intended caches from leaked resources. Check both active and unloaded scenes.
 
 Repeat the same player workload after each change. Report median and tail frame times, available CPU and GPU timings, allocation totals, resource counts, and variation. Compare screenshots and moving interactions across affected quality tiers. Keep simulation rates and physics behavior unchanged.

@@ -34,4 +34,6 @@ Start from a reachable pose outside colliders and assert the setup separately. O
 
 Prefer headless tests. During uninterrupted use run one light headless operation across worktrees and defer heavy or rendered work. Hidden graphics windows can still consume GPU and affect focus. Keep real input, display, system volume and saved preferences untouched. Test cursor intent and focus transitions with virtual input. Reserve actual pointer and display behavior for human checks. Keep all test output inaudible from startup to exit. Capture privately or stay muted and report the gap.
 
+When the runner supports an isolated desktop, record the actual desktop mode and frame pacing with rendered results. Stop the launch if the requested isolation fails. The GPU and physical displays may still be shared. Match modes and pacing for comparisons and evidence reuse. Keep input-specific pacing overrides out of graphics, display and frame-limit tests.
+
 Use isolated test saves and worker directories. Retain the first failure, raw reports, discovery inventory and run IDs. Diagnose the first divergence before retrying. Preserve logs before releasing only your own managed resources. Report reused evidence with its original identity, missing coverage and human checks separately. A headless run cannot establish GPU speed or displayed behavior.

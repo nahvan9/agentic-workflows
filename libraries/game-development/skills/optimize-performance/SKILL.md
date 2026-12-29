@@ -21,6 +21,8 @@ For playtest diagnostics, write a separate local report per launch with an allow
 
 For asynchronous saves, use an isolated profile. Separate the time spent preparing and queuing a snapshot on the game thread from the time until the write completes. If the only timestamp comes from the next poll, report time to observed completion and note that it includes polling delay. Trigger another save, pause or quit with a write pending. Measure any wait on the game thread and reload the resulting save.
 
+For buffered logs, check sequence continuity, a final record and the dropped-record count before treating a run as complete. Separate game updates from rendered frames. Isolate intervals that cross a change in scene, focus or pacing so neither steady-state window inherits the transition.
+
 # Diagnose before changing
 
 - Measure frame time in milliseconds and report the median, p95, and p99 where enough samples exist. Inspect individual spikes and correlate them with CPU, rendering, allocation, loading, and simulation events.
