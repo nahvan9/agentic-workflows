@@ -57,6 +57,10 @@ For example, a later packaging failure may leave independent parser tests usable
 
 Keep each checkout stable with a single coordinator. Give workers separate writable directories, profiles, ports, databases and output paths as applicable. Share immutable builds only across compatible consumers. Reserve exclusive devices or graphics checks. Release owned leases even on failure and preserve evidence first.
 
+When setup can rewrite inputs, capture the source inventory and digest once per dispatch. Validate each worker copy against it and restore the original inputs in that worker copy before a later build that requires the same bytes. Keep compatible caches separate from the inputs. Recheck the source before accepting results. For sparse CI checkouts, include root files that discovery and filtering read and exercise the actual sparse file set.
+
+For configurable worker storage, resolve a dedicated absolute directory outside the checkout. Reject unexpected links or junctions along the path and refuse to adopt occupied directories without proof of ownership. Use the same root through cleanup. Test rejection with unrelated files that must survive.
+
 Coordinate scarce devices across all checkouts sharing a host. Queue work fairly, honor exclusive phases and admit extra workers only within measured capacity. Account for jobs outside the queue. When pausing new launches, let active work finish safely. Keep each run and its recovery evidence together. Independent reports from different hosts cannot establish a combined pass unless the runner validates that arrangement.
 
 Use fresh discovery to define the required cases per platform. A schedule assigns work and must never decide which tests exist. Keep related and parameterized cases together where setup or state requires it. Assign new cases deterministically. Check each worker against its intended partition and reconcile the combined results by full case ID, platform and configuration. Require one passing result per expected case for that attempt. Flag empty discovery, inconsistent inventories, missing, duplicate, unexpected, skipped or misassigned results. Keep retries separate.

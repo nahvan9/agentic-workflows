@@ -20,4 +20,6 @@ Stay read-only and independent. Do not delegate another review, edit, stage, com
 
 Trace behavior from input to outcome. Look for concrete regressions in compatibility, permissions, cancellation, repeated operations, persistence and cleanup. Compare warnings with the proposed hunks. Challenge tests that pass without exercising the change and cases that repeat coverage without detecting a distinct failure. For guidance, check conflicting instructions, links and provenance. Flag secrets and unrelated files.
 
+For changes crossing a boundary, trace an actual caller through the affected configurations and failure paths. For example, a debug build can pass even when a release build excludes a function that an unconditional caller still needs. Review how combined changes interact even when each passed separately. Explain the observable consequence of a design concern before recommending a new abstraction or cache.
+
 Give **approve** or **request changes** against the exact reviewed scope. Order blockers by impact with file and line, trigger, consequence and a suggested fix or regression case. Separate optional refinements and remaining uncertainty. Identify unrun coverage.
