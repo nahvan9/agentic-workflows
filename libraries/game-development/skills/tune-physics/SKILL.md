@@ -17,6 +17,8 @@ Use the existing simulation and contact conventions as the baseline. Identify th
 
 For a held tool, check both the hand on the grip and the working end against the surface. A reachable target can still leave a visible gap. Reverse direction under load and step through the frames before, during and after a hand change. Compare the actual grip and contact positions with their targets in the same coordinate space. Repeat near the limits of reach and with different tool lengths.
 
+For flexible surfaces, test a narrow opening in a C-shaped sheet. Lift one tip and compare motion at two points equally distant from the grip in the starting pose, one along the same arm and one across the gap. Trace how motion travels through connected material. Check that no simulation link or rendered triangle bridges the gap. Compare the grip position with the deformed surface on the first frame of carry.
+
 ## Check sleep and wake
 
 For objects that sleep, compare pickup during a drop with pickup after settling. Verify that resting objects remain selectable and that pickup or a support change wakes the affected objects. Lift a lower object in a pile while another actor stands nearby. Measure displacement at each contact on the first simulation tick and check the final pose. Repeat after the pile settles again. For flexible objects, check that a free end can still move.

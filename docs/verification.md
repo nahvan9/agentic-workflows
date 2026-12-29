@@ -61,6 +61,8 @@ When setup can rewrite inputs, capture the source inventory and digest once per 
 
 For configurable worker storage, resolve a dedicated absolute directory outside the checkout. Reject unexpected links or junctions along the path and refuse to adopt occupied directories without proof of ownership. Use the same root through cleanup. Test rejection with unrelated files that must survive.
 
+A finished test can leave a build in use by a player or reviewer. Before removing obsolete outputs, confirm that use has ended, check for running processes and verify ownership of the resolved paths. Limit cleanup to generated outputs. Preserve saves, local edits, backups and review evidence even when they share a parent directory with the build.
+
 Coordinate scarce devices across all checkouts sharing a host. Queue work fairly, honor exclusive phases and admit extra workers only within measured capacity. Account for jobs outside the queue. When pausing new launches, let active work finish safely. Keep each run and its recovery evidence together. Independent reports from different hosts cannot establish a combined pass unless the runner validates that arrangement.
 
 Use fresh discovery to define the required cases per platform. A schedule assigns work and must never decide which tests exist. Keep related and parameterized cases together where setup or state requires it. Assign new cases deterministically. Check each worker against its intended partition and reconcile the combined results by full case ID, platform and configuration. Require one passing result per expected case for that attempt. Flag empty discovery, inconsistent inventories, missing, duplicate, unexpected, skipped or misassigned results. Keep retries separate.
