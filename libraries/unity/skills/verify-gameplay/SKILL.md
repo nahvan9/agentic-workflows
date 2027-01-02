@@ -30,6 +30,16 @@ Check the scope of player-only categories, including every partial definition of
 
 Start from a reachable pose outside colliders and assert the setup separately. Observe the state immediately before and after a handoff. Time from the triggering event, wait for a bounded observable milestone and report the last state on timeout. Keep capture work outside input deadlines. Explain tolerances in physical or timing units and keep deterministic checks exact.
 
+## Shut down custom batch probes
+
+For a custom batch probe that controls Play Mode and exits the editor itself, omit `-quit`. Leave Unity Test Runner in control of its own lifecycle.
+
+1. On success, failure or timeout in Play Mode, stop probe callbacks. Save the exit code under a probe-specific key in `SessionState`, register an `EditorApplication.playModeStateChanged` handler and call `EditorApplication.ExitPlaymode()`.
+2. If a domain reload clears the handler, restore it with `[InitializeOnLoadMethod]` only while a result is pending. Unsubscribe before subscribing to avoid duplicate callbacks.
+3. On `PlayModeStateChange.EnteredEditMode`, unsubscribe, read and clear the pending result, then schedule `EditorApplication.Exit(code)` through `EditorApplication.delayCall` in batch mode only.
+
+Check the process exit code and read the log through shutdown for native allocation leaks even when assertions pass.
+
 ## Protect desktop and evidence
 
 Prefer headless tests. During uninterrupted use run one light headless operation across worktrees and defer heavy or rendered work. Hidden graphics windows can still consume GPU and affect focus. Keep real input, display, system volume and saved preferences untouched. Test cursor intent and focus transitions with virtual input. Reserve actual pointer and display behavior for human checks. Keep all test output inaudible from startup to exit. Capture privately or stay muted and report the gap.
