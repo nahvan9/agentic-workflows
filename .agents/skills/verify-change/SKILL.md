@@ -21,6 +21,8 @@ Review the full diff against the last verified base. Where project policy allows
 
 After an isolated test correction, rerun affected cases and consumers of changed helpers. Retain the original failure, retry and outstanding broader checks.
 
+When checking a protocol model, record its bounds and confirm the changed actions are reachable. Identify which events the implementation trace captures and how they map to model actions. Where fault controls exist, confirm the model checker reports the expected violation. Separately, inject a fault into a disposable copy of the implementation and confirm the trace check fails for the intended reason. Keep counterexamples and report unobserved paths. A model-only pass leaves implementation behavior unverified.
+
 ## Decide whether to add a test
 
 Find the closest existing scenario. Would it catch the defect or fail if the feature disappeared? If so, run it. For a gap, prefer a focused assertion where the relevant state already exists. Explain the distinct failure each new case or parameter row catches. Preserve independent setup for unrelated scenarios and all required platform coverage.
